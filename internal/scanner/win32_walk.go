@@ -78,39 +78,6 @@ type walkOptions struct {
 	projectRoot        string
 }
 
-// ScanTree performs a fast non-admin parallel Win32 FindFirstFileExW walk of rootPath.
-func ScanTree(ctx context.Context, rootPath string, maxTreeDepth int, includeDirectFiles bool, workers int) (*WalkResult, error) {
-	if workers <= 0 {
-		workers = 16
-	}
-	sem := make(chan struct{}, workers)
-	opts := walkOptions{
-		maxTreeDepth:       maxTreeDepth,
-		includeDirectFiles: includeDirectFiles,
-		collectArtifacts:   true,
-		projectRoot:        filepath.Clean(rootPath),
-	}
-
-	var mu sync.Mutex
-	var artifacts []types.ArtifactEntry
-
-	node := walkDirNode(ctx, filepath.Clean(rootPath), filepath.Base(rootPath), 0, opts, sem, &mu, &artifacts)
-	sort.Slice(artifacts, func(i, j int) bool {
-		return artifacts[i].Bytes > artifacts[j].Bytes
-	})
-	return &WalkResult{
-		Root:         node,
-		Bytes:        node.Bytes,
-		Files:        node.Files,
-		Dirs:         node.Dirs,
-		LastModified: nodeLastModPlaceholder,
-		Artifacts:    artifacts,
-	}, nil
-}
-
-// placeholder unused - let's return actual LastModified via a dedicated wrapper struct.
-var nodeLastModPlaceholder time.Time
-
 type internalWalkStats struct {
 	node    *types.DirNode
 	lastMod time.Time
@@ -142,19 +109,6 @@ func ScanProjectFast(ctx context.Context, rootPath string, maxTreeDepth int, inc
 		LastModified: res.lastMod,
 		Artifacts:    artifacts,
 	}, nil
-}
-
-func walkDirNode(
-	ctx context.Context,
-	dirPath string,
-	name string,
-	depth int,
-	opts walkOptions,
-	sem chan struct{},
-	artMu *sync.Mutex,
-	artifacts *[]types.ArtifactEntry,
-) *types.DirNode {
-	return walkInternal(ctx, dirPath, name, depth, false, opts, sem, artMu, artifacts).node
 }
 
 func walkInternal(
