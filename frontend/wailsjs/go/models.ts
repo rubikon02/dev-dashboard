@@ -1,5 +1,153 @@
 export namespace types {
 	
+	export class ProjectDayCount {
+	    projectName: string;
+	    projectPath: string;
+	    count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectDayCount(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectName = source["projectName"];
+	        this.projectPath = source["projectPath"];
+	        this.count = source["count"];
+	    }
+	}
+	export class ActivityDay {
+	    date: string;
+	    count: number;
+	    topProjects: ProjectDayCount[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ActivityDay(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.count = source["count"];
+	        this.topProjects = this.convertValues(source["topProjects"], ProjectDayCount);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RecentCommitEntry {
+	    date: string;
+	    dateIso: string;
+	    projectName: string;
+	    projectPath: string;
+	    hash: string;
+	    author: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RecentCommitEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.dateIso = source["dateIso"];
+	        this.projectName = source["projectName"];
+	        this.projectPath = source["projectPath"];
+	        this.hash = source["hash"];
+	        this.author = source["author"];
+	        this.message = source["message"];
+	    }
+	}
+	export class ProjectActivitySummary {
+	    projectName: string;
+	    projectPath: string;
+	    commits: number;
+	    activeDays: number;
+	    lastCommitDate: string;
+	    sharePercent: number;
+	    color: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectActivitySummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectName = source["projectName"];
+	        this.projectPath = source["projectPath"];
+	        this.commits = source["commits"];
+	        this.activeDays = source["activeDays"];
+	        this.lastCommitDate = source["lastCommitDate"];
+	        this.sharePercent = source["sharePercent"];
+	        this.color = source["color"];
+	    }
+	}
+	export class ActivityReport {
+	    days: number;
+	    onlyMine: boolean;
+	    userIdentity: string;
+	    totalCommits: number;
+	    activeDays: number;
+	    currentStreak: number;
+	    longestStreak: number;
+	    weekdayCounts: number[];
+	    daily: ActivityDay[];
+	    topProjects: ProjectActivitySummary[];
+	    recentCommits: RecentCommitEntry[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ActivityReport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.days = source["days"];
+	        this.onlyMine = source["onlyMine"];
+	        this.userIdentity = source["userIdentity"];
+	        this.totalCommits = source["totalCommits"];
+	        this.activeDays = source["activeDays"];
+	        this.currentStreak = source["currentStreak"];
+	        this.longestStreak = source["longestStreak"];
+	        this.weekdayCounts = source["weekdayCounts"];
+	        this.daily = this.convertValues(source["daily"], ActivityDay);
+	        this.topProjects = this.convertValues(source["topProjects"], ProjectActivitySummary);
+	        this.recentCommits = this.convertValues(source["recentCommits"], RecentCommitEntry);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class AppConfig {
 	    rootDirs: string[];
 	    githubUsername: string;
@@ -10,6 +158,7 @@ export namespace types {
 	    tags: Record<string, Array<string>>;
 	    customIdePaths: Record<string, string>;
 	    theme: string;
+	    autoScanOnStartup: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppConfig(source);
@@ -26,6 +175,7 @@ export namespace types {
 	        this.tags = source["tags"];
 	        this.customIdePaths = source["customIdePaths"];
 	        this.theme = source["theme"];
+	        this.autoScanOnStartup = source["autoScanOnStartup"];
 	    }
 	}
 	export class ArtifactEntry {
@@ -482,6 +632,7 @@ export namespace types {
 	}
 	
 	
+	
 	export class ProjectArtifacts {
 	    projectPath: string;
 	    smartArtifacts: ArtifactEntry[];
@@ -518,6 +669,8 @@ export namespace types {
 		    return a;
 		}
 	}
+	
+	
 	export class WorkingChange {
 	    code: string;
 	    path: string;

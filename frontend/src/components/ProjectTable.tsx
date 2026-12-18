@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   ColumnDef,
   flexRender,
@@ -56,7 +56,7 @@ interface ProjectTableProps {
   onTogglePin: (projectPath: string) => void;
 }
 
-export function ProjectTable({
+export const ProjectTable = memo(function ProjectTable({
   projects,
   looseFiles,
   detectedIDEs,
@@ -427,8 +427,8 @@ export function ProjectTable({
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => onOpenDrawer(p, "disk")}
-                title="Inspect disk & options (Enter)"
+                onClick={() => onOpenDrawer(p, "overview")}
+                title="Project details & options (Enter)"
               >
                 <MoreHorizontal className="h-3.5 w-3.5" />
               </Button>
@@ -576,4 +576,4 @@ export function ProjectTable({
       )}
     </div>
   );
-}
+});

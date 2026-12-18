@@ -109,5 +109,5 @@ export type FilterPreset =
   | "stale"
   | "hidden";
 
-export type AppView = "projects" | "disk" | "optimizer";
+export type AppView = "projects" | "disk" | "optimizer" | "activity";
 export type DrawerTab = "overview" | "disk" | "git" | "cleanup" | "delete";

@@ -12,6 +12,8 @@ export function FetchAllRepos():Promise<number>;
 
 export function FetchRepo(arg1:string):Promise<types.GitInfo>;
 
+export function GetActivityReport(arg1:number,arg2:boolean):Promise<types.ActivityReport>;
+
 export function GetInitialState():Promise<types.InitialState>;
 
 export function GetProjectArtifacts(arg1:string):Promise<types.ProjectArtifacts>;

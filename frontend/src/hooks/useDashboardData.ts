@@ -132,12 +132,16 @@ export function useDashboardData() {
         setConfig(state.config);
         applyTheme(state.config?.theme);
         setDetectedIDEs(state.detectedIdes || []);
-        if (state.snapshot && state.snapshot.projects && state.snapshot.projects.length > 0) {
+        const hasCache = Boolean(
+          state.snapshot && state.snapshot.projects && state.snapshot.projects.length > 0
+        );
+        if (hasCache) {
           setSnapshot(state.snapshot);
         }
         setLoadingInitial(false);
-        // Always refresh live disk & git state in background on launch
-        triggerScan();
+        if ((state.config?.autoScanOnStartup ?? true) || !hasCache) {
+          triggerScan();
+        }
       })
       .catch((err) => {
         if (!mounted) return;

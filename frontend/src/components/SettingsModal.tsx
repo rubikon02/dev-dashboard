@@ -3,7 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { FolderPlus, Settings, Trash2, X } from "lucide-react";
 import { PickDirectoryDialog } from "../../wailsjs/go/main/App";
 import { types } from "../../wailsjs/go/models";
-import { Badge, Button, Input } from "./ui/primitives";
+import { Badge, Button, Input, Switch } from "./ui/primitives";
 
 interface SettingsModalProps {
   open: boolean;
@@ -24,6 +24,7 @@ export function SettingsModal({
   const [githubUser, setGithubUser] = useState("");
   const [containerDirs, setContainerDirs] = useState<string[]>([]);
   const [customIDEs, setCustomIDEs] = useState<Record<string, string>>({});
+  const [autoScanOnStartup, setAutoScanOnStartup] = useState(true);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -32,6 +33,7 @@ export function SettingsModal({
     setGithubUser(config.githubUsername || "rubikon02");
     setContainerDirs(config.containerDirs || []);
     setCustomIDEs({ ...(config.customIdePaths || {}) });
+    setAutoScanOnStartup(config.autoScanOnStartup ?? true);
   }, [open, config]);
 
   if (!config) return null;
@@ -50,14 +52,22 @@ export function SettingsModal({
   const handleSave = async () => {
     setSaving(true);
     try {
+      const nextRoots = rootDirs.length > 0 ? rootDirs : ["C:\\dev"];
+      const nextUser = githubUser.trim() || "rubikon02";
+      const rootsChanged =
+        JSON.stringify(nextRoots) !== JSON.stringify(config.rootDirs || []) ||
+        JSON.stringify(containerDirs) !== JSON.stringify(config.containerDirs || []) ||
+        nextUser !== (config.githubUsername || "rubikon02");
+
       const next = types.AppConfig.createFrom({
         ...config,
-        rootDirs: rootDirs.length > 0 ? rootDirs : ["C:\\dev"],
-        githubUsername: githubUser.trim() || "rubikon02",
+        rootDirs: nextRoots,
+        githubUsername: nextUser,
         containerDirs,
         customIdePaths: customIDEs,
+        autoScanOnStartup,
       });
-      await onSaveConfig(next, true);
+      await onSaveConfig(next, rootsChanged);
       onOpenChange(false);
     } finally {
       setSaving(false);
@@ -117,6 +127,17 @@ export function SettingsModal({
                 onChange={(e) => setGithubUser(e.target.value)}
                 placeholder="rubikon02"
               />
+            </div>
+
+            {/* Auto-scan on startup */}
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-3 flex items-center justify-between gap-4">
+              <div>
+                <div className="font-semibold">Auto-scan workspace on startup</div>
+                <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  When disabled, opens instantly from local cache with zero startup CPU. Press Ctrl+R anytime to refresh.
+                </div>
+              </div>
+              <Switch checked={autoScanOnStartup} onCheckedChange={setAutoScanOnStartup} />
             </div>
 
             {/* Container Folders */}

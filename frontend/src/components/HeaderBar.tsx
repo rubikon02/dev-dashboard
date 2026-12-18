@@ -1,4 +1,5 @@
 import {
+  Activity,
   FolderGit2,
   HardDrive,
   Keyboard,
@@ -46,6 +47,7 @@ export function HeaderBar({
     { id: "projects", label: "Projects", kbd: "1", icon: <FolderGit2 className="h-3.5 w-3.5" /> },
     { id: "disk", label: "Disk Explorer", kbd: "2", icon: <HardDrive className="h-3.5 w-3.5" /> },
     { id: "optimizer", label: "Space Optimizer", kbd: "3", icon: <Sparkles className="h-3.5 w-3.5" /> },
+    { id: "activity", label: "Activity", kbd: "4", icon: <Activity className="h-3.5 w-3.5" /> },
   ];
 
   return (

@@ -22,6 +22,10 @@ export function FetchRepo(arg1) {
   return window['go']['main']['App']['FetchRepo'](arg1);
 }
 
+export function GetActivityReport(arg1, arg2) {
+  return window['go']['main']['App']['GetActivityReport'](arg1, arg2);
+}
+
 export function GetInitialState() {
   return window['go']['main']['App']['GetInitialState']();
 }

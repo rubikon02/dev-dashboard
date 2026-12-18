@@ -11,8 +11,9 @@ type AppConfig struct {
 	PinnedDirs     []string          `json:"pinnedDirs"`
 	Notes          map[string]string `json:"notes"`
 	Tags           map[string][]string `json:"tags"`
-	CustomIDEPaths map[string]string `json:"customIdePaths"`
-	Theme          string            `json:"theme"` // "dark" | "light"
+	CustomIDEPaths    map[string]string   `json:"customIdePaths"`
+	Theme             string              `json:"theme"` // "dark" | "light"
+	AutoScanOnStartup bool                `json:"autoScanOnStartup"`
 }
 
 // DirNode represents a directory or synthetic "Other files" entry in a disk usage tree.
@@ -232,4 +233,55 @@ type DeleteProgressEvent struct {
 	BytesFreed   int64  `json:"bytesFreed"`
 	Done         bool   `json:"done"`
 	Error        string `json:"error,omitempty"`
+}
+
+// ProjectDayCount holds commit count for a project on a specific date.
+type ProjectDayCount struct {
+	ProjectName string `json:"projectName"`
+	ProjectPath string `json:"projectPath"`
+	Count       int    `json:"count"`
+}
+
+// ActivityDay represents one calendar day in the GitHub-style contribution heatmap.
+type ActivityDay struct {
+	Date        string            `json:"date"`
+	Count       int               `json:"count"`
+	TopProjects []ProjectDayCount `json:"topProjects"`
+}
+
+// ProjectActivitySummary aggregates commit work across a time window for a single project.
+type ProjectActivitySummary struct {
+	ProjectName    string  `json:"projectName"`
+	ProjectPath    string  `json:"projectPath"`
+	Commits        int     `json:"commits"`
+	ActiveDays     int     `json:"activeDays"`
+	LastCommitDate string  `json:"lastCommitDate"`
+	SharePercent   float64 `json:"sharePercent"`
+	Color          string  `json:"color"`
+}
+
+// RecentCommitEntry represents a recent commit across any repository.
+type RecentCommitEntry struct {
+	Date        string `json:"date"`
+	DateISO     string `json:"dateIso"`
+	ProjectName string `json:"projectName"`
+	ProjectPath string `json:"projectPath"`
+	Hash        string `json:"hash"`
+	Author      string `json:"author"`
+	Message     string `json:"message"`
+}
+
+// ActivityReport aggregates contribution heatmap, per-project breakdown, streaks, and recent commits.
+type ActivityReport struct {
+	Days          int                      `json:"days"`
+	OnlyMine      bool                     `json:"onlyMine"`
+	UserIdentity  string                   `json:"userIdentity"`
+	TotalCommits  int                      `json:"totalCommits"`
+	ActiveDays    int                      `json:"activeDays"`
+	CurrentStreak int                      `json:"currentStreak"`
+	LongestStreak int                      `json:"longestStreak"`
+	WeekdayCounts []int                    `json:"weekdayCounts"`
+	Daily         []ActivityDay            `json:"daily"`
+	TopProjects   []ProjectActivitySummary `json:"topProjects"`
+	RecentCommits []RecentCommitEntry      `json:"recentCommits"`
 }

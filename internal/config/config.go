@@ -27,8 +27,9 @@ func DefaultConfig() types.AppConfig {
 		PinnedDirs:     []string{},
 		Notes:          map[string]string{},
 		Tags:           map[string][]string{},
-		CustomIDEPaths: map[string]string{},
-		Theme:          "dark",
+		CustomIDEPaths:    map[string]string{},
+		Theme:             "dark",
+		AutoScanOnStartup: true,
 	}
 }
 

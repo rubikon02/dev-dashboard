@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Command } from "cmdk";
 import {
+  Activity,
   ArrowLeft,
   DownloadCloud,
   ExternalLink,
@@ -219,6 +220,12 @@ export function CommandPalette({
                       icon={<Sparkles className="h-3.5 w-3.5 text-amber-500" />}
                       label="View: Space Optimizer"
                       shortcut="3"
+                    />
+                    <CommandItem
+                      onSelect={() => closeAndRun(() => onSwitchView("activity"))}
+                      icon={<Activity className="h-3.5 w-3.5 text-emerald-500" />}
+                      label="View: Activity Heatmap"
+                      shortcut="4"
                     />
                     <CommandItem
                       onSelect={() => closeAndRun(onToggleTheme)}

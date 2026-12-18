@@ -139,7 +139,8 @@ func (a *App) ScanAll() (types.DashboardSnapshot, error) {
 	walkResults := make([]*scanner.WalkResult, total)
 	var doneCount atomic.Int32
 	var bytesSeen atomic.Int64
-	sem := make(chan struct{}, 6)
+	var lastEmitMs atomic.Int64
+	sem := make(chan struct{}, 4)
 	var walkWg sync.WaitGroup
 
 	for i, d := range discovered {
@@ -152,7 +153,7 @@ func (a *App) ScanAll() (types.DashboardSnapshot, error) {
 				<-sem
 				walkWg.Done()
 			}()
-			res, err := scanner.ScanProjectFast(ctx, item.Path, 2, false, 8)
+			res, err := scanner.ScanProjectFast(ctx, item.Path, 2, false, 4)
 			if err == nil {
 				walkResults[idx] = res
 				bytesSeen.Add(res.Bytes)
@@ -160,13 +161,17 @@ func (a *App) ScanAll() (types.DashboardSnapshot, error) {
 				walkResults[idx] = &scanner.WalkResult{}
 			}
 			cur := int(doneCount.Add(1))
-			a.emit("scan:progress", types.ScanProgressEvent{
-				Phase:     "scanning",
-				Current:   cur,
-				Total:     total,
-				ItemName:  item.Name,
-				BytesSeen: bytesSeen.Load(),
-			})
+			nowMs := time.Now().UnixMilli()
+			prevMs := lastEmitMs.Load()
+			if cur == total || (nowMs-prevMs >= 200 && lastEmitMs.CompareAndSwap(prevMs, nowMs)) {
+				a.emit("scan:progress", types.ScanProgressEvent{
+					Phase:     "scanning",
+					Current:   cur,
+					Total:     total,
+					ItemName:  item.Name,
+					BytesSeen: bytesSeen.Load(),
+				})
+			}
 		}()
 	}
 	walkWg.Wait()
@@ -359,6 +364,16 @@ func (a *App) GetProjectDiskTree(dirPath string, maxDepth int) (*types.DirNode, 
 // GetProjectArtifacts returns Smart Artifacts and Git Ignored/Untracked items for a project.
 func (a *App) GetProjectArtifacts(projectPath string) (types.ProjectArtifacts, error) {
 	return scanner.GetProjectArtifacts(a.baseContext(), filepath.Clean(projectPath))
+}
+
+// GetActivityReport aggregates recent git commit activity across all discovered git projects.
+func (a *App) GetActivityReport(days int, onlyMine bool) (types.ActivityReport, error) {
+	a.mu.RLock()
+	projects := append([]types.Project(nil), a.snapshot.Projects...)
+	ghUser := a.cfg.GitHubUsername
+	a.mu.RUnlock()
+
+	return gitops.BuildActivityReport(a.baseContext(), projects, days, onlyMine, ghUser), nil
 }
 
 // FetchAllRepos starts concurrent `git fetch --all --prune` across all projects with remotes.

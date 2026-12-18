@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { ActivityView } from "./components/ActivityView";
 import { BackgroundTasksBar } from "./components/BackgroundTasksBar";
 import { CommandPalette } from "./components/CommandPalette";
 import { DiskOverviewView } from "./components/DiskOverviewView";
@@ -121,11 +122,23 @@ export function App() {
     return projects.find((p) => p.path === drawerProjectPath) || null;
   }, [projects, drawerProjectPath]);
 
-  const openDrawer = (project: types.Project, tab: DrawerTab = "overview") => {
+  const openDrawer = useCallback((project: types.Project, tab: DrawerTab = "overview") => {
     setSelectedPath(project.path);
     setDrawerProjectPath(project.path);
     setDrawerTab(tab);
-  };
+  }, []);
+
+  const looseFiles = useMemo(
+    () => data.snapshot?.looseFiles || [],
+    [data.snapshot?.looseFiles]
+  );
+
+  const handleFetchRepo = useCallback(
+    (p: string) => {
+      data.fetchSingle(p);
+    },
+    [data.fetchSingle]
+  );
 
   useKeyboardShortcuts({
     disabled: paletteOpen || shortcutsOpen || settingsOpen,
@@ -143,6 +156,7 @@ export function App() {
       if (idx === 1) setActiveView("projects");
       if (idx === 2) setActiveView("disk");
       if (idx === 3) setActiveView("optimizer");
+      if (idx === 4) setActiveView("activity");
     },
     onEscape: () => {
       if (paletteOpen) setPaletteOpen(false);
@@ -251,7 +265,7 @@ export function App() {
 
               <ProjectTable
                 projects={filteredProjects}
-                looseFiles={data.snapshot?.looseFiles || []}
+                looseFiles={looseFiles}
                 detectedIDEs={data.detectedIDEs}
                 selectedPath={selectedProject?.path || null}
                 onSelectPath={setSelectedPath}
@@ -259,9 +273,7 @@ export function App() {
                 onOpenTool={data.openTool}
                 onOpenFolder={data.openFolderPath}
                 onOpenURL={data.openRemoteURL}
-                onFetchRepo={(p) => {
-                  data.fetchSingle(p);
-                }}
+                onFetchRepo={handleFetchRepo}
                 onTogglePin={data.togglePin}
               />
             </>
@@ -283,6 +295,10 @@ export function App() {
               onOpenFolder={data.openFolderPath}
               onRescan={data.triggerScan}
             />
+          )}
+
+          {activeView === "activity" && (
+            <ActivityView projects={projects} onOpenDrawer={openDrawer} />
           )}
         </main>
 
