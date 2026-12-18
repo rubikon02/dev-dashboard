@@ -118,17 +118,21 @@ func InspectRepo(ctx context.Context, repoPath string, githubUsername string) ty
 	gitEntry := filepath.Join(repoPath, ".git")
 	if _, err := os.Stat(gitEntry); err != nil {
 		return types.GitInfo{
-			HasGit:        false,
-			BackupStatus:  types.BackupNoGit,
-			ActivityState: types.ActivityNone,
+			HasGit:           false,
+			BackupStatus:     types.BackupNoGit,
+			BackupIssues:     []string{},
+			Branches:         []types.BranchInfo{},
+			SensitiveIgnored: []string{},
+			ActivityState:    types.ActivityNone,
 		}
 	}
 
 	info := types.GitInfo{
-		HasGit:        true,
-		BackupIssues:  []string{},
-		Branches:      []types.BranchInfo{},
-		ActivityState: types.ActivityLocalActive,
+		HasGit:           true,
+		BackupIssues:     []string{},
+		Branches:         []types.BranchInfo{},
+		SensitiveIgnored: []string{},
+		ActivityState:    types.ActivityLocalActive,
 	}
 
 	// 1. Remotes
@@ -287,7 +291,7 @@ func parseStatusPorcelainV2(out string, info *types.GitInfo) {
 }
 
 func parseBranches(out string) []types.BranchInfo {
-	var list []types.BranchInfo
+	list := make([]types.BranchInfo, 0)
 	sc := bufio.NewScanner(strings.NewReader(out))
 	for sc.Scan() {
 		line := sc.Text()
@@ -343,7 +347,7 @@ func computeBackupStatus(info *types.GitInfo) {
 		return
 	}
 
-	var issues []string
+	issues := make([]string, 0)
 	if info.StagedCount > 0 {
 		issues = append(issues, fmt.Sprintf("%d staged", info.StagedCount))
 	}

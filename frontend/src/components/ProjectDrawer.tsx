@@ -120,12 +120,14 @@ export function ProjectDrawer({
       setLoadingDisk(true);
       GetProjectDiskTree(project.path, 5)
         .then(setDiskTree)
+        .catch(() => setDiskTree(null))
         .finally(() => setLoadingDisk(false));
     }
     if (activeTab === "cleanup" && !artifactsData) {
       setLoadingArtifacts(true);
       GetProjectArtifacts(project.path)
         .then((res) => {
+          if (!res) return;
           setArtifactsData(res);
           const initSel: Record<string, boolean> = {};
           for (const a of res.smartArtifacts || []) {
@@ -133,10 +135,13 @@ export function ProjectDrawer({
           }
           setSelectedCleanPaths(initSel);
         })
+        .catch(() => setArtifactsData(null))
         .finally(() => setLoadingArtifacts(false));
     }
     if (activeTab === "git" && project.git?.hasGit) {
-      GetWorkingChanges(project.path).then(setWorkingChanges).catch(() => setWorkingChanges([]));
+      GetWorkingChanges(project.path)
+        .then((res) => setWorkingChanges(Array.isArray(res) ? res : []))
+        .catch(() => setWorkingChanges([]));
     }
   }, [activeTab, project?.path, open]);
 
@@ -161,7 +166,9 @@ export function ProjectDrawer({
     try {
       await fn();
       if (project.git?.hasGit) {
-        GetWorkingChanges(project.path).then(setWorkingChanges).catch(() => {});
+        GetWorkingChanges(project.path)
+          .then((res) => setWorkingChanges(Array.isArray(res) ? res : []))
+          .catch(() => {});
       }
     } catch (err) {
       setGitError(String(err));
@@ -557,7 +564,7 @@ export function ProjectDrawer({
                       <div className="divide-y divide-[var(--border-subtle)] max-h-60 overflow-y-auto">
                         {(g.branches || []).map((b) => (
                           <div
-                            key={b.name}
+                            key={`${b.isRemote ? "r" : "l"}:${b.name}`}
                             className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
                           >
                             <div className="min-w-0">

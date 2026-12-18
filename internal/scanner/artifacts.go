@@ -119,7 +119,9 @@ func GetProjectArtifacts(ctx context.Context, projectPath string) (types.Project
 	if err != nil {
 		return out, err
 	}
-	out.SmartArtifacts = walkRes.Artifacts
+	if walkRes.Artifacts != nil {
+		out.SmartArtifacts = walkRes.Artifacts
+	}
 	for _, a := range out.SmartArtifacts {
 		if a.SafeDefault {
 			out.TotalSmartBytes += a.Bytes
@@ -128,7 +130,9 @@ func GetProjectArtifacts(ctx context.Context, projectPath string) (types.Project
 
 	if dirExists(filepath.Join(projectPath, ".git")) {
 		ignored := scanGitIgnored(ctx, projectPath)
-		out.GitIgnored = ignored
+		if ignored != nil {
+			out.GitIgnored = ignored
+		}
 	}
 	return out, nil
 }
@@ -143,10 +147,10 @@ func scanGitIgnored(ctx context.Context, repoPath string) []types.ArtifactEntry 
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
-		return nil
+		return []types.ArtifactEntry{}
 	}
 
-	var entries []types.ArtifactEntry
+	entries := make([]types.ArtifactEntry, 0)
 	scanner := bufio.NewScanner(&stdout)
 	for scanner.Scan() {
 		line := scanner.Text()

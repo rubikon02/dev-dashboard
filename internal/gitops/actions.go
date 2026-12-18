@@ -22,7 +22,7 @@ func GetWorkingChanges(ctx context.Context, repoPath string) ([]types.WorkingCha
 	if err != nil {
 		return nil, err
 	}
-	var changes []types.WorkingChange
+	changes := make([]types.WorkingChange, 0)
 	sc := bufio.NewScanner(strings.NewReader(out))
 	for sc.Scan() {
 		line := sc.Text()

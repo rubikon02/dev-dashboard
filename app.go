@@ -276,6 +276,9 @@ func (a *App) ScanAll() (types.DashboardSnapshot, error) {
 		return projects[i].TotalBytes > projects[j].TotalBytes
 	})
 
+	if looseFiles == nil {
+		looseFiles = []types.LooseFile{}
+	}
 	snap := types.DashboardSnapshot{
 		Projects:         projects,
 		LooseFiles:       looseFiles,

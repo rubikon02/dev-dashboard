@@ -96,7 +96,7 @@ func ScanProjectFast(ctx context.Context, rootPath string, maxTreeDepth int, inc
 		projectRoot:        filepath.Clean(rootPath),
 	}
 	var mu sync.Mutex
-	var artifacts []types.ArtifactEntry
+	artifacts := make([]types.ArtifactEntry, 0)
 	res := walkInternal(ctx, filepath.Clean(rootPath), filepath.Base(rootPath), 0, false, opts, sem, &mu, &artifacts)
 	sort.Slice(artifacts, func(i, j int) bool {
 		return artifacts[i].Bytes > artifacts[j].Bytes

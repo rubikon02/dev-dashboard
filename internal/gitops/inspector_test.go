@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -134,5 +135,18 @@ func TestInspectRepoCases(t *testing.T) {
 	}
 	if fetched.ActivityState != types.ActivityRemoteNewer {
 		t.Fatalf("expected ActivityRemoteNewer, got %s (local=%s remote=%s)", fetched.ActivityState, fetched.LocalLastDate, fetched.RemoteLatestDate)
+	}
+
+	// Clean repo GetWorkingChanges must return non-nil slice so JSON serializes as [] instead of null
+	changes, err := GetWorkingChanges(ctx, work)
+	if err != nil {
+		t.Fatalf("GetWorkingChanges failed: %v", err)
+	}
+	if changes == nil || len(changes) != 0 {
+		t.Fatalf("expected non-nil empty changes slice, got %#v", changes)
+	}
+	rawJSON, err := json.Marshal(changes)
+	if err != nil || string(rawJSON) != "[]" {
+		t.Fatalf("expected JSON [], got %q err=%v", string(rawJSON), err)
 	}
 }
