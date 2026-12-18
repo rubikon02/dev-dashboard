@@ -1,0 +1,819 @@
+import { useEffect, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import * as Tabs from "@radix-ui/react-tabs";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  EyeOff,
+  FolderGit2,
+  FolderOpen,
+  GitBranch,
+  HardDrive,
+  Lock,
+  RefreshCw,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Terminal,
+  Trash2,
+  UploadCloud,
+  X,
+} from "lucide-react";
+import {
+  GetProjectArtifacts,
+  GetProjectDiskTree,
+  GetWorkingChanges,
+} from "../../wailsjs/go/main/App";
+import { types } from "../../wailsjs/go/models";
+import {
+  cn,
+  DrawerTab,
+  formatBytes,
+  formatNumber,
+  formatRelativeTime,
+  ideDisplayName,
+} from "../lib/utils";
+import { DiskTreemap } from "./DiskTreemap";
+import { Badge, Button, Checkbox, Input, Switch } from "./ui/primitives";
+
+interface ProjectDrawerProps {
+  project: types.Project | null;
+  open: boolean;
+  activeTab: DrawerTab;
+  onTabChange: (t: DrawerTab) => void;
+  onClose: () => void;
+  detectedIDEs: types.DetectedIDE[];
+  onOpenTool: (projectPath: string, toolID: string) => void;
+  onOpenFolder: (path: string) => void;
+  onOpenURL: (url: string) => void;
+  onFetchRepo: (projectPath: string) => Promise<types.GitInfo>;
+  onPushOnly: (projectPath: string) => Promise<types.GitInfo>;
+  onQuickCommitPush: (projectPath: string, msg: string, stageAll: boolean) => Promise<types.GitInfo>;
+  onInitGit: (projectPath: string) => Promise<types.GitInfo>;
+  onPublishGitHub: (projectPath: string, name: string, isPrivate: boolean) => Promise<types.GitInfo>;
+  onCleanPaths: (projectPath: string, paths: string[], useRecycleBin: boolean) => Promise<number>;
+  onDeleteProject: (projectPath: string, useRecycleBin: boolean) => Promise<void>;
+  onSaveMeta: (projectPath: string, note: string, tags: string[]) => Promise<void>;
+  onToggleHidden: (projectPath: string) => Promise<void>;
+  onToggleContainer: (projectPath: string) => Promise<void>;
+}
+
+export function ProjectDrawer({
+  project,
+  open,
+  activeTab,
+  onTabChange,
+  onClose,
+  detectedIDEs,
+  onOpenTool,
+  onOpenFolder,
+  onOpenURL,
+  onFetchRepo,
+  onPushOnly,
+  onQuickCommitPush,
+  onInitGit,
+  onPublishGitHub,
+  onCleanPaths,
+  onDeleteProject,
+  onSaveMeta,
+  onToggleHidden,
+  onToggleContainer,
+}: ProjectDrawerProps) {
+  const [diskTree, setDiskTree] = useState<types.DirNode | null>(null);
+  const [loadingDisk, setLoadingDisk] = useState(false);
+
+  const [artifactsData, setArtifactsData] = useState<types.ProjectArtifacts | null>(null);
+  const [loadingArtifacts, setLoadingArtifacts] = useState(false);
+  const [selectedCleanPaths, setSelectedCleanPaths] = useState<Record<string, boolean>>({});
+  const [cleanRecycle, setCleanRecycle] = useState(false);
+
+  const [workingChanges, setWorkingChanges] = useState<types.WorkingChange[]>([]);
+  const [commitMsg, setCommitMsg] = useState("chore: backup local changes");
+  const [gitBusy, setGitBusy] = useState(false);
+  const [gitError, setGitError] = useState("");
+  const [publishName, setPublishName] = useState("");
+  const [publishPrivate, setPublishPrivate] = useState(true);
+
+  const [noteInput, setNoteInput] = useState("");
+  const [tagsInput, setTagsInput] = useState("");
+
+  const [deleteRecycle, setDeleteRecycle] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (!project || !open) return;
+    setNoteInput(project.note || "");
+    setTagsInput((project.tags || []).join(", "));
+    setPublishName(project.name);
+    setDeleteConfirmText("");
+    setGitError("");
+    setDiskTree(null);
+    setArtifactsData(null);
+    setWorkingChanges([]);
+  }, [project?.path, open]);
+
+  useEffect(() => {
+    if (!project || !open) return;
+    if (activeTab === "disk" && !diskTree) {
+      setLoadingDisk(true);
+      GetProjectDiskTree(project.path, 5)
+        .then(setDiskTree)
+        .finally(() => setLoadingDisk(false));
+    }
+    if (activeTab === "cleanup" && !artifactsData) {
+      setLoadingArtifacts(true);
+      GetProjectArtifacts(project.path)
+        .then((res) => {
+          setArtifactsData(res);
+          const initSel: Record<string, boolean> = {};
+          for (const a of res.smartArtifacts || []) {
+            if (a.safeDefault) initSel[a.path] = true;
+          }
+          setSelectedCleanPaths(initSel);
+        })
+        .finally(() => setLoadingArtifacts(false));
+    }
+    if (activeTab === "git" && project.git?.hasGit) {
+      GetWorkingChanges(project.path).then(setWorkingChanges).catch(() => setWorkingChanges([]));
+    }
+  }, [activeTab, project?.path, open]);
+
+  if (!project) return null;
+
+  const g = project.git;
+  const allArtifacts = [
+    ...(artifactsData?.smartArtifacts || []),
+    ...(artifactsData?.gitIgnored || []),
+  ];
+  const selectedCleanupList = allArtifacts.filter((a) => selectedCleanPaths[a.path]);
+  const selectedCleanupBytes = selectedCleanupList.reduce((acc, a) => acc + a.bytes, 0);
+
+  const isFullyBackedUp = g?.backupStatus === "backed_up";
+  const canDelete =
+    !project.isSelf &&
+    (isFullyBackedUp || deleteConfirmText.trim().toLowerCase() === project.name.toLowerCase());
+
+  const runGitAction = async (fn: () => Promise<unknown>) => {
+    setGitBusy(true);
+    setGitError("");
+    try {
+      await fn();
+      if (project.git?.hasGit) {
+        GetWorkingChanges(project.path).then(setWorkingChanges).catch(() => {});
+      }
+    } catch (err) {
+      setGitError(String(err));
+    } finally {
+      setGitBusy(false);
+    }
+  };
+
+  return (
+    <Dialog.Root open={open} onOpenChange={(v) => !v && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px]" />
+        <Dialog.Content className="fixed top-0 right-0 bottom-0 z-50 w-full max-w-3xl border-l border-[var(--border-subtle)] bg-[var(--bg-canvas)] shadow-2xl flex flex-col outline-none">
+          {/* Drawer Header */}
+          <div className="px-5 py-3.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Dialog.Title className="text-base font-semibold tracking-tight truncate">
+                  {project.name}
+                </Dialog.Title>
+                {project.isSelf && <Badge tone="sky">This App (Protected)</Badge>}
+                {project.unityVersion && <Badge tone="violet">Unity {project.unityVersion}</Badge>}
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)] font-mono truncate mt-0.5">
+                {project.path}
+              </p>
+            </div>
+            <Button variant="ghost" size="icon" onClick={onClose}>
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+
+          {/* Tabs */}
+          <Tabs.Root
+            value={activeTab}
+            onValueChange={(v) => onTabChange(v as DrawerTab)}
+            className="flex-1 flex flex-col min-h-0"
+          >
+            <Tabs.List className="px-5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center gap-1 overflow-x-auto">
+              {[
+                { id: "overview", label: "Overview" },
+                { id: "disk", label: "Disk & Subfolders" },
+                { id: "git", label: "Git & Activity" },
+                { id: "cleanup", label: "Cleanup" },
+                { id: "delete", label: "Safe Delete" },
+              ].map((t) => (
+                <Tabs.Trigger
+                  key={t.id}
+                  value={t.id}
+                  className={cn(
+                    "px-3 py-2.5 text-xs font-medium border-b-2 transition-colors cursor-pointer whitespace-nowrap",
+                    activeTab === t.id
+                      ? "border-sky-500 text-[var(--text-primary)]"
+                      : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  )}
+                >
+                  {t.label}
+                </Tabs.Trigger>
+              ))}
+            </Tabs.List>
+
+            <div className="flex-1 overflow-y-auto p-5">
+              {/* OVERVIEW */}
+              <Tabs.Content value="overview" className="space-y-5 outline-none">
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                    <div className="text-[11px] text-[var(--text-muted)]">Disk Size</div>
+                    <div className="text-lg font-semibold tabular-nums mt-0.5">
+                      {formatBytes(project.totalBytes)}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                      {formatNumber(project.totalFiles)} files · {formatNumber(project.totalDirs)} dirs
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                    <div className="text-[11px] text-[var(--text-muted)]">Reclaimable</div>
+                    <div className="text-lg font-semibold tabular-nums mt-0.5 text-amber-500">
+                      {formatBytes(project.reclaimableBytes)}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      {project.artifacts?.length || 0} artifact folder(s)
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                    <div className="text-[11px] text-[var(--text-muted)]">Backup Status</div>
+                    <div className="mt-1">
+                      {g?.backupStatus === "backed_up" ? (
+                        <Badge tone="emerald">Backed Up</Badge>
+                      ) : g?.backupStatus === "needs_push" ? (
+                        <Badge tone="rose">Needs Push</Badge>
+                      ) : g?.backupStatus === "local_only" ? (
+                        <Badge tone="amber">Local Git Only</Badge>
+                      ) : (
+                        <Badge tone="neutral">No Git</Badge>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)] mt-1 truncate">
+                      {g?.currentBranch || "Not a git repo"}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Open in IDE / Tools */}
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Open Project
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="primary" onClick={() => onOpenTool(project.path, project.recommendedIde || "antigravity-ide")}>
+                      Open Recommended ({ideDisplayName(project.recommendedIde || "antigravity-ide")})
+                    </Button>
+                    <Button onClick={() => onOpenTool(project.path, "explorer")}>
+                      <FolderOpen className="h-3.5 w-3.5" /> Explorer
+                    </Button>
+                    <Button onClick={() => onOpenTool(project.path, "terminal")}>
+                      <Terminal className="h-3.5 w-3.5" /> Terminal
+                    </Button>
+                    {project.unityVersion && (
+                      <Button onClick={() => onOpenTool(project.path, "unity")}>
+                        <Sparkles className="h-3.5 w-3.5 text-violet-500" /> Unity {project.unityVersion}
+                      </Button>
+                    )}
+                    {g?.webUrl && (
+                      <Button onClick={() => onOpenURL(g.webUrl)}>
+                        <ExternalLink className="h-3.5 w-3.5" /> Open {g.host || "Remote"}
+                      </Button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {detectedIDEs
+                      .filter((i) => i.found && (i.kind === "editor" || i.kind === "jetbrains"))
+                      .map((ide) => (
+                        <Button
+                          key={ide.id}
+                          variant="outline"
+                          size="sm"
+                          onClick={() => onOpenTool(project.path, ide.id)}
+                        >
+                          {ide.name}
+                        </Button>
+                      ))}
+                  </div>
+                </div>
+
+                {/* Notes & Tags */}
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Notes & Tags
+                  </h3>
+                  <div className="space-y-2">
+                    <Input
+                      value={noteInput}
+                      onChange={(e) => setNoteInput(e.target.value)}
+                      placeholder="Short note (e.g. 'AGH lab project - ggsn optimization')"
+                    />
+                    <div className="flex gap-2">
+                      <Input
+                        value={tagsInput}
+                        onChange={(e) => setTagsInput(e.target.value)}
+                        placeholder="Tags comma-separated (e.g. university, archive, game)"
+                      />
+                      <Button
+                        variant="primary"
+                        onClick={() =>
+                          onSaveMeta(
+                            project.path,
+                            noteInput,
+                            tagsInput
+                              .split(",")
+                              .map((s) => s.trim())
+                              .filter(Boolean)
+                          )
+                        }
+                      >
+                        Save
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Folder Options */}
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Button variant="outline" size="sm" onClick={() => onToggleHidden(project.path)}>
+                      <EyeOff className="h-3.5 w-3.5" />
+                      {project.isHidden ? "Unhide from main list" : "Mark as Tool / Hide"}
+                    </Button>
+                    {(project.suggestedContainer || project.isContainer) && (
+                      <Button variant="outline" size="sm" onClick={() => onToggleContainer(project.path)}>
+                        <FolderGit2 className="h-3.5 w-3.5" />
+                        {project.isContainer ? "Treat as single folder" : "Expand subfolders as projects"}
+                      </Button>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    Modified {formatRelativeTime(project.lastModified)}
+                  </span>
+                </div>
+              </Tabs.Content>
+
+              {/* DISK & SUBFOLDERS */}
+              <Tabs.Content value="disk" className="outline-none">
+                <DiskTreemap
+                  root={diskTree}
+                  loading={loadingDisk}
+                  onOpenFolder={onOpenFolder}
+                  onCleanArtifact={(node) => {
+                    onCleanPaths(project.path, [node.path], false).then(() => {
+                      GetProjectDiskTree(project.path, 5).then(setDiskTree);
+                    });
+                  }}
+                />
+              </Tabs.Content>
+
+              {/* GIT & ACTIVITY */}
+              <Tabs.Content value="git" className="space-y-4 outline-none">
+                {gitError && (
+                  <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-400">
+                    {gitError}
+                  </div>
+                )}
+
+                {!g?.hasGit ? (
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
+                    <h3 className="text-sm font-semibold">Not a Git repository</h3>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Initialize Git locally or publish directly to your GitHub account.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="default"
+                        disabled={gitBusy}
+                        onClick={() => runGitAction(() => onInitGit(project.path))}
+                      >
+                        <GitBranch className="h-3.5 w-3.5" /> Initialize Git
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div>
+                          <div className="text-xs font-semibold flex items-center gap-2">
+                            <span>Branch: {g.currentBranch}</span>
+                            {g.isDetachedHead && <Badge tone="amber">Detached HEAD</Badge>}
+                            {g.stashCount > 0 && <Badge tone="amber">{g.stashCount} stash(es)</Badge>}
+                          </div>
+                          <div className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate max-w-lg">
+                            {g.remoteUrl || "No remote configured"}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {g.hasRemote && (
+                            <Button
+                              size="sm"
+                              disabled={gitBusy}
+                              onClick={() => runGitAction(() => onFetchRepo(project.path))}
+                            >
+                              <RefreshCw className={cn("h-3.5 w-3.5", gitBusy && "animate-spin")} />
+                              Fetch
+                            </Button>
+                          )}
+                          {g.webUrl && (
+                            <Button size="sm" onClick={() => onOpenURL(g.webUrl)}>
+                              <ExternalLink className="h-3.5 w-3.5" /> Open Web
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-[var(--border-subtle)] text-xs">
+                        <div>
+                          <div className="text-[10px] uppercase text-[var(--text-muted)]">
+                            Local HEAD ({formatRelativeTime(g.localLastDate)})
+                          </div>
+                          <div className="font-medium mt-0.5 truncate">{g.localLastMsg || "—"}</div>
+                          <div className="text-[11px] text-[var(--text-secondary)]">
+                            {g.localLastAuthor}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] uppercase text-[var(--text-muted)]">
+                            Latest on Remote ({formatRelativeTime(g.remoteLatestDate)})
+                          </div>
+                          <div className="font-medium mt-0.5 truncate">
+                            {g.remoteLatestMsg || "No remote refs"}
+                          </div>
+                          <div className="text-[11px] text-[var(--text-secondary)]">
+                            {g.remoteLatestBranch} · {g.remoteLatestAuthor}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {!g.hasRemote && (
+                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2.5">
+                        <div className="text-xs font-semibold text-amber-400">
+                          Local-only repository — publish to GitHub to back up
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Input
+                            value={publishName}
+                            onChange={(e) => setPublishName(e.target.value)}
+                            className="w-56"
+                            placeholder="Repository name"
+                          />
+                          <label className="flex items-center gap-1.5 text-xs cursor-pointer">
+                            <Checkbox checked={publishPrivate} onCheckedChange={setPublishPrivate} />
+                            <Lock className="h-3 w-3" /> Private
+                          </label>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={gitBusy}
+                            onClick={() =>
+                              runGitAction(() =>
+                                onPublishGitHub(project.path, publishName, publishPrivate)
+                              )
+                            }
+                          >
+                            <UploadCloud className="h-3.5 w-3.5" /> Publish to GitHub
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Quick Push / Commit */}
+                    {g.hasRemote && (workingChanges.length > 0 || g.totalUnpushedCommits > 0) && (
+                      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-xs font-semibold">
+                            Quick Backup ({workingChanges.length} working change(s),{" "}
+                            {g.totalUnpushedCommits} unpushed commit(s))
+                          </h4>
+                          {workingChanges.length === 0 && g.totalUnpushedCommits > 0 && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={gitBusy}
+                              onClick={() => runGitAction(() => onPushOnly(project.path))}
+                            >
+                              <Send className="h-3.5 w-3.5" /> Push Commits
+                            </Button>
+                          )}
+                        </div>
+
+                        {workingChanges.length > 0 && (
+                          <>
+                            <div className="max-h-36 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 space-y-1 font-mono text-[11px]">
+                              {workingChanges.slice(0, 60).map((wc) => (
+                                <div key={wc.path} className="flex items-center gap-2 truncate">
+                                  <span className="w-6 text-amber-500 font-semibold shrink-0">
+                                    {wc.code}
+                                  </span>
+                                  <span className="truncate">{wc.path}</span>
+                                </div>
+                              ))}
+                              {workingChanges.length > 60 && (
+                                <div className="text-[var(--text-muted)]">
+                                  +{workingChanges.length - 60} more files
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex gap-2">
+                              <Input
+                                value={commitMsg}
+                                onChange={(e) => setCommitMsg(e.target.value)}
+                                placeholder="Commit message"
+                              />
+                              <Button
+                                variant="primary"
+                                disabled={gitBusy}
+                                onClick={() =>
+                                  runGitAction(() =>
+                                    onQuickCommitPush(project.path, commitMsg, true)
+                                  )
+                                }
+                              >
+                                <Send className="h-3.5 w-3.5" /> Commit & Push
+                              </Button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Branches */}
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
+                      <div className="px-3.5 py-2 border-b border-[var(--border-subtle)] text-xs font-semibold">
+                        Branches ({g.branches?.length || 0})
+                      </div>
+                      <div className="divide-y divide-[var(--border-subtle)] max-h-60 overflow-y-auto">
+                        {(g.branches || []).map((b) => (
+                          <div
+                            key={b.name}
+                            className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className={cn("font-medium truncate", b.isCurrent && "text-sky-500")}>
+                                  {b.name}
+                                </span>
+                                {b.isCurrent && <Badge tone="sky">HEAD</Badge>}
+                                {b.isRemote && <Badge tone="neutral">remote</Badge>}
+                                {b.ahead > 0 && <Badge tone="amber">↑{b.ahead}</Badge>}
+                                {b.behind > 0 && <Badge tone="violet">↓{b.behind}</Badge>}
+                              </div>
+                              <div className="text-[11px] text-[var(--text-muted)] truncate">
+                                {b.lastCommitMsg} · {b.lastAuthor}
+                              </div>
+                            </div>
+                            <span className="text-[11px] text-[var(--text-secondary)] shrink-0">
+                              {formatRelativeTime(b.lastCommitDate)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </Tabs.Content>
+
+              {/* CLEANUP */}
+              <Tabs.Content value="cleanup" className="space-y-4 outline-none">
+                {loadingArtifacts ? (
+                  <div className="p-8 text-center text-xs text-[var(--text-muted)]">
+                    Analyzing regenerable artifacts & git-ignored files...
+                  </div>
+                ) : (
+                  <>
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-semibold">
+                          Selected to clean: {formatBytes(selectedCleanupBytes)} (
+                          {selectedCleanupList.length} item(s))
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)]">
+                          Uses atomic rename + parallel Win32 background deletion (no UI freeze)
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <label className="flex items-center gap-2 text-xs cursor-pointer">
+                          <Switch checked={cleanRecycle} onCheckedChange={setCleanRecycle} />
+                          <span>Recycle Bin</span>
+                        </label>
+                        <Button
+                          variant="danger"
+                          disabled={selectedCleanupList.length === 0}
+                          onClick={() =>
+                            onCleanPaths(
+                              project.path,
+                              selectedCleanupList.map((a) => a.path),
+                              cleanRecycle
+                            ).then(() => GetProjectArtifacts(project.path).then(setArtifactsData))
+                          }
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Clean Selected
+                        </Button>
+                      </div>
+                    </div>
+
+                    <ArtifactListSection
+                      title="Smart Artifacts (Safe to regenerate)"
+                      items={artifactsData?.smartArtifacts || []}
+                      selected={selectedCleanPaths}
+                      onToggle={(p, v) => setSelectedCleanPaths((prev) => ({ ...prev, [p]: v }))}
+                    />
+
+                    {project.git?.hasGit && (
+                      <ArtifactListSection
+                        title="Git Ignored Files & Folders (.env* protected)"
+                        items={artifactsData?.gitIgnored || []}
+                        selected={selectedCleanPaths}
+                        onToggle={(p, v) => setSelectedCleanPaths((prev) => ({ ...prev, [p]: v }))}
+                      />
+                    )}
+                  </>
+                )}
+              </Tabs.Content>
+
+              {/* SAFE DELETE */}
+              <Tabs.Content value="delete" className="space-y-4 outline-none">
+                {project.isSelf ? (
+                  <div className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-5 flex items-start gap-3">
+                    <Lock className="h-5 w-5 text-sky-400 shrink-0 mt-0.5" />
+                    <div className="text-xs space-y-1">
+                      <div className="font-semibold text-sm">Self-Protection Active</div>
+                      <p className="text-[var(--text-secondary)]">
+                        This is Dev Dashboard's own repository ({project.path}). Deleting it from inside the app is permanently disabled.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-2.5">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        Backup Safety Checklist
+                      </h3>
+                      <CheckItem ok={g?.hasGit} label="Git repository initialized" />
+                      <CheckItem ok={g?.hasRemote} label={`Remote origin configured (${g?.remoteUrl || "none"})`} />
+                      <CheckItem
+                        ok={g?.hasGit && g.modifiedCount === 0 && g.stagedCount === 0 && g.untrackedCount === 0}
+                        label="Working tree clean (0 modified / untracked)"
+                      />
+                      <CheckItem ok={g?.hasGit && g.stashCount === 0} label={`0 stashes (${g?.stashCount || 0} found)`} />
+                      <CheckItem
+                        ok={g?.hasGit && g.totalUnpushedCommits === 0 && (!g.isDetachedHead || g.detachedOnRemote)}
+                        label={`All commits pushed across all branches (${g?.totalUnpushedCommits || 0} unpushed)`}
+                      />
+                    </div>
+
+                    {g?.sensitiveIgnored && g.sensitiveIgnored.length > 0 && (
+                      <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-1.5">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-amber-400">
+                          <AlertTriangle className="h-4 w-4" />
+                          <span>Local-only sensitive/ignored files detected (NOT on origin!)</span>
+                        </div>
+                        <ul className="text-xs font-mono text-[var(--text-secondary)] list-disc pl-5">
+                          {g.sensitiveIgnored.map((f) => (
+                            <li key={f}>{f}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    <div className="rounded-xl border border-rose-500/35 bg-rose-500/5 p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="text-xs">
+                          <div className="font-semibold text-rose-500">
+                            Delete local copy ({formatBytes(project.totalBytes)})
+                          </div>
+                          <div className="text-[var(--text-muted)]">
+                            {isFullyBackedUp
+                              ? "Repository is backed up on origin."
+                              : "WARNING: Unpushed or unversioned work will be lost!"}
+                          </div>
+                        </div>
+                        <label className="flex items-center gap-2 text-xs cursor-pointer">
+                          <Switch checked={deleteRecycle} onCheckedChange={setDeleteRecycle} />
+                          <span>Send to Recycle Bin</span>
+                        </label>
+                      </div>
+
+                      {!isFullyBackedUp && (
+                        <Input
+                          value={deleteConfirmText}
+                          onChange={(e) => setDeleteConfirmText(e.target.value)}
+                          placeholder={`Type "${project.name}" to confirm deleting unbacked project`}
+                        />
+                      )}
+
+                      <div className="flex justify-end gap-2">
+                        {!isFullyBackedUp && g?.hasRemote && (
+                          <Button variant="outline" onClick={() => onTabChange("git")}>
+                            Go to Git & Quick Push
+                          </Button>
+                        )}
+                        <Button
+                          variant="danger"
+                          disabled={!canDelete || deleting}
+                          onClick={async () => {
+                            setDeleting(true);
+                            try {
+                              await onDeleteProject(project.path, deleteRecycle);
+                              onClose();
+                            } finally {
+                              setDeleting(false);
+                            }
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {deleting ? "Deleting..." : "Delete Local Project"}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </Tabs.Content>
+            </div>
+          </Tabs.Root>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function CheckItem({ ok, label }: { ok?: boolean; label: string }) {
+  return (
+    <div className="flex items-center gap-2 text-xs">
+      {ok ? (
+        <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+      ) : (
+        <ShieldAlert className="h-4 w-4 text-rose-500 shrink-0" />
+      )}
+      <span className={ok ? "text-[var(--text-primary)]" : "text-rose-400"}>{label}</span>
+    </div>
+  );
+}
+
+function ArtifactListSection({
+  title,
+  items,
+  selected,
+  onToggle,
+}: {
+  title: string;
+  items: types.ArtifactEntry[];
+  selected: Record<string, boolean>;
+  onToggle: (path: string, checked: boolean) => void;
+}) {
+  return (
+    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
+      <div className="px-3.5 py-2 border-b border-[var(--border-subtle)] text-xs font-semibold flex items-center justify-between">
+        <span>{title}</span>
+        <span className="text-[var(--text-muted)] tabular-nums">{items.length} item(s)</span>
+      </div>
+      {items.length === 0 ? (
+        <div className="p-3.5 text-xs text-[var(--text-muted)]">None detected.</div>
+      ) : (
+        <div className="divide-y divide-[var(--border-subtle)] max-h-60 overflow-y-auto">
+          {items.map((item) => (
+            <label
+              key={item.path}
+              className="flex items-center justify-between gap-3 px-3.5 py-2 text-xs hover:bg-[var(--bg-elevated)]/60 cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Checkbox
+                  checked={Boolean(selected[item.path])}
+                  onCheckedChange={(v) => onToggle(item.path, v)}
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-medium truncate">{item.relPath || item.name}</span>
+                    {item.isSensitive && <Badge tone="rose">Sensitive</Badge>}
+                    {!item.isSensitive && <Badge tone="neutral">{item.kind}</Badge>}
+                  </div>
+                  {item.note && (
+                    <div className="text-[10px] text-[var(--text-muted)] truncate">{item.note}</div>
+                  )}
+                </div>
+              </div>
+              <div className="text-right shrink-0 tabular-nums">
+                <div className="font-semibold">{formatBytes(item.bytes)}</div>
+                <div className="text-[10px] text-[var(--text-muted)]">
+                  {formatNumber(item.files)} files
+                </div>
+              </div>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
