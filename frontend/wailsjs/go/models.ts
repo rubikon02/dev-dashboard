@@ -1,0 +1,539 @@
+export namespace types {
+	
+	export class AppConfig {
+	    rootDirs: string[];
+	    githubUsername: string;
+	    containerDirs: string[];
+	    hiddenDirs: string[];
+	    pinnedDirs: string[];
+	    notes: Record<string, string>;
+	    tags: Record<string, Array<string>>;
+	    customIdePaths: Record<string, string>;
+	    theme: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AppConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.rootDirs = source["rootDirs"];
+	        this.githubUsername = source["githubUsername"];
+	        this.containerDirs = source["containerDirs"];
+	        this.hiddenDirs = source["hiddenDirs"];
+	        this.pinnedDirs = source["pinnedDirs"];
+	        this.notes = source["notes"];
+	        this.tags = source["tags"];
+	        this.customIdePaths = source["customIdePaths"];
+	        this.theme = source["theme"];
+	    }
+	}
+	export class ArtifactEntry {
+	    name: string;
+	    path: string;
+	    relPath: string;
+	    kind: string;
+	    bytes: number;
+	    files: number;
+	    // Go type: time
+	    modTime: any;
+	    safeDefault: boolean;
+	    isSensitive: boolean;
+	    note?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ArtifactEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.relPath = source["relPath"];
+	        this.kind = source["kind"];
+	        this.bytes = source["bytes"];
+	        this.files = source["files"];
+	        this.modTime = this.convertValues(source["modTime"], null);
+	        this.safeDefault = source["safeDefault"];
+	        this.isSensitive = source["isSensitive"];
+	        this.note = source["note"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class BranchInfo {
+	    name: string;
+	    isCurrent: boolean;
+	    isRemote: boolean;
+	    upstream?: string;
+	    ahead: number;
+	    behind: number;
+	    lastCommitHash: string;
+	    lastCommitDate: string;
+	    lastCommitMsg: string;
+	    lastAuthor: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BranchInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.isCurrent = source["isCurrent"];
+	        this.isRemote = source["isRemote"];
+	        this.upstream = source["upstream"];
+	        this.ahead = source["ahead"];
+	        this.behind = source["behind"];
+	        this.lastCommitHash = source["lastCommitHash"];
+	        this.lastCommitDate = source["lastCommitDate"];
+	        this.lastCommitMsg = source["lastCommitMsg"];
+	        this.lastAuthor = source["lastAuthor"];
+	    }
+	}
+	export class LooseFile {
+	    name: string;
+	    path: string;
+	    bytes: number;
+	    // Go type: time
+	    modTime: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new LooseFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.bytes = source["bytes"];
+	        this.modTime = this.convertValues(source["modTime"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DirNode {
+	    name: string;
+	    path: string;
+	    bytes: number;
+	    files: number;
+	    dirs: number;
+	    isArtifact?: boolean;
+	    artifactKind?: string;
+	    isSynthetic?: boolean;
+	    children?: DirNode[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DirNode(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.bytes = source["bytes"];
+	        this.files = source["files"];
+	        this.dirs = source["dirs"];
+	        this.isArtifact = source["isArtifact"];
+	        this.artifactKind = source["artifactKind"];
+	        this.isSynthetic = source["isSynthetic"];
+	        this.children = this.convertValues(source["children"], DirNode);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class GitInfo {
+	    hasGit: boolean;
+	    hasRemote: boolean;
+	    remoteName: string;
+	    remoteUrl: string;
+	    normalizedRemote: string;
+	    webUrl: string;
+	    host: string;
+	    owner: string;
+	    repoName: string;
+	    isOwnedByUser: boolean;
+	    currentBranch: string;
+	    upstream: string;
+	    isDetachedHead: boolean;
+	    detachedOnRemote: boolean;
+	    modifiedCount: number;
+	    stagedCount: number;
+	    untrackedCount: number;
+	    stashCount: number;
+	    aheadCount: number;
+	    behindCount: number;
+	    totalUnpushedCommits: number;
+	    backupStatus: string;
+	    backupIssues: string[];
+	    localLastHash: string;
+	    localLastDate: string;
+	    localLastAuthor: string;
+	    localLastMsg: string;
+	    remoteLatestBranch: string;
+	    remoteLatestHash: string;
+	    remoteLatestDate: string;
+	    remoteLatestAuthor: string;
+	    remoteLatestMsg: string;
+	    activityState: string;
+	    branches: BranchInfo[];
+	    sensitiveIgnored: string[];
+	    lastFetchedAt?: string;
+	    inspectError?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hasGit = source["hasGit"];
+	        this.hasRemote = source["hasRemote"];
+	        this.remoteName = source["remoteName"];
+	        this.remoteUrl = source["remoteUrl"];
+	        this.normalizedRemote = source["normalizedRemote"];
+	        this.webUrl = source["webUrl"];
+	        this.host = source["host"];
+	        this.owner = source["owner"];
+	        this.repoName = source["repoName"];
+	        this.isOwnedByUser = source["isOwnedByUser"];
+	        this.currentBranch = source["currentBranch"];
+	        this.upstream = source["upstream"];
+	        this.isDetachedHead = source["isDetachedHead"];
+	        this.detachedOnRemote = source["detachedOnRemote"];
+	        this.modifiedCount = source["modifiedCount"];
+	        this.stagedCount = source["stagedCount"];
+	        this.untrackedCount = source["untrackedCount"];
+	        this.stashCount = source["stashCount"];
+	        this.aheadCount = source["aheadCount"];
+	        this.behindCount = source["behindCount"];
+	        this.totalUnpushedCommits = source["totalUnpushedCommits"];
+	        this.backupStatus = source["backupStatus"];
+	        this.backupIssues = source["backupIssues"];
+	        this.localLastHash = source["localLastHash"];
+	        this.localLastDate = source["localLastDate"];
+	        this.localLastAuthor = source["localLastAuthor"];
+	        this.localLastMsg = source["localLastMsg"];
+	        this.remoteLatestBranch = source["remoteLatestBranch"];
+	        this.remoteLatestHash = source["remoteLatestHash"];
+	        this.remoteLatestDate = source["remoteLatestDate"];
+	        this.remoteLatestAuthor = source["remoteLatestAuthor"];
+	        this.remoteLatestMsg = source["remoteLatestMsg"];
+	        this.activityState = source["activityState"];
+	        this.branches = this.convertValues(source["branches"], BranchInfo);
+	        this.sensitiveIgnored = source["sensitiveIgnored"];
+	        this.lastFetchedAt = source["lastFetchedAt"];
+	        this.inspectError = source["inspectError"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Project {
+	    id: string;
+	    name: string;
+	    path: string;
+	    rootDir: string;
+	    parentGroup?: string;
+	    isSelf: boolean;
+	    suggestedContainer: boolean;
+	    isContainer: boolean;
+	    suggestedTool: boolean;
+	    isHidden: boolean;
+	    isPinned: boolean;
+	    note: string;
+	    tags: string[];
+	    stacks: string[];
+	    unityVersion?: string;
+	    unityProjectPath?: string;
+	    totalBytes: number;
+	    totalFiles: number;
+	    totalDirs: number;
+	    // Go type: time
+	    lastModified: any;
+	    artifacts: ArtifactEntry[];
+	    reclaimableBytes: number;
+	    git: GitInfo;
+	    duplicateRemotePaths?: string[];
+	    recommendedIde: string;
+	    diskTree?: DirNode;
+	
+	    static createFrom(source: any = {}) {
+	        return new Project(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.rootDir = source["rootDir"];
+	        this.parentGroup = source["parentGroup"];
+	        this.isSelf = source["isSelf"];
+	        this.suggestedContainer = source["suggestedContainer"];
+	        this.isContainer = source["isContainer"];
+	        this.suggestedTool = source["suggestedTool"];
+	        this.isHidden = source["isHidden"];
+	        this.isPinned = source["isPinned"];
+	        this.note = source["note"];
+	        this.tags = source["tags"];
+	        this.stacks = source["stacks"];
+	        this.unityVersion = source["unityVersion"];
+	        this.unityProjectPath = source["unityProjectPath"];
+	        this.totalBytes = source["totalBytes"];
+	        this.totalFiles = source["totalFiles"];
+	        this.totalDirs = source["totalDirs"];
+	        this.lastModified = this.convertValues(source["lastModified"], null);
+	        this.artifacts = this.convertValues(source["artifacts"], ArtifactEntry);
+	        this.reclaimableBytes = source["reclaimableBytes"];
+	        this.git = this.convertValues(source["git"], GitInfo);
+	        this.duplicateRemotePaths = source["duplicateRemotePaths"];
+	        this.recommendedIde = source["recommendedIde"];
+	        this.diskTree = this.convertValues(source["diskTree"], DirNode);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DashboardSnapshot {
+	    projects: Project[];
+	    looseFiles: LooseFile[];
+	    totalBytes: number;
+	    totalFiles: number;
+	    totalDirs: number;
+	    reclaimableBytes: number;
+	    scanDurationMs: number;
+	    // Go type: time
+	    scannedAt: any;
+	    fromCache: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardSnapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projects = this.convertValues(source["projects"], Project);
+	        this.looseFiles = this.convertValues(source["looseFiles"], LooseFile);
+	        this.totalBytes = source["totalBytes"];
+	        this.totalFiles = source["totalFiles"];
+	        this.totalDirs = source["totalDirs"];
+	        this.reclaimableBytes = source["reclaimableBytes"];
+	        this.scanDurationMs = source["scanDurationMs"];
+	        this.scannedAt = this.convertValues(source["scannedAt"], null);
+	        this.fromCache = source["fromCache"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DetectedIDE {
+	    id: string;
+	    name: string;
+	    kind: string;
+	    path: string;
+	    version?: string;
+	    found: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DetectedIDE(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.kind = source["kind"];
+	        this.path = source["path"];
+	        this.version = source["version"];
+	        this.found = source["found"];
+	    }
+	}
+	
+	
+	export class InitialState {
+	    config: AppConfig;
+	    snapshot: DashboardSnapshot;
+	    detectedIdes: DetectedIDE[];
+	    selfPath: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new InitialState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.config = this.convertValues(source["config"], AppConfig);
+	        this.snapshot = this.convertValues(source["snapshot"], DashboardSnapshot);
+	        this.detectedIdes = this.convertValues(source["detectedIdes"], DetectedIDE);
+	        this.selfPath = source["selfPath"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	export class ProjectArtifacts {
+	    projectPath: string;
+	    smartArtifacts: ArtifactEntry[];
+	    gitIgnored: ArtifactEntry[];
+	    totalSmartBytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectArtifacts(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectPath = source["projectPath"];
+	        this.smartArtifacts = this.convertValues(source["smartArtifacts"], ArtifactEntry);
+	        this.gitIgnored = this.convertValues(source["gitIgnored"], ArtifactEntry);
+	        this.totalSmartBytes = source["totalSmartBytes"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class WorkingChange {
+	    code: string;
+	    path: string;
+	    staged: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkingChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.path = source["path"];
+	        this.staged = source["staged"];
+	    }
+	}
+
+}
+
