@@ -424,58 +424,73 @@ export function ActivityView({ projects, onOpenDrawer }: ActivityViewProps) {
         </div>
 
         {/* Coding Rhythms: Weekday + Hour of Day */}
-        <div className="space-y-4">
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-2.5">
+        <div className="flex flex-col gap-4 h-full">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex-1 flex flex-col gap-2">
             <div className="text-xs font-semibold">Coding Rhythm by Weekday</div>
-            <div className="grid grid-cols-7 gap-2 items-end h-20 pt-2">
-              {WEEKDAYS.map((wd, idx) => {
-                const count = report?.weekdayCounts?.[idx] || 0;
-                const hPct = Math.round((count / weekdayMax) * 100);
-                return (
-                  <div key={wd} className="flex flex-col items-center gap-1 h-full justify-end">
-                    <span className="text-[10px] tabular-nums text-[var(--text-muted)]">
-                      {count}
-                    </span>
-                    <div className="w-full flex-1 flex items-end">
-                      <div
-                        className="w-full rounded-t bg-emerald-500/80 transition-all"
-                        style={{ height: `${Math.max(count > 0 ? 10 : 3, hPct)}%` }}
-                      />
+            <div className="flex-1 flex flex-col min-h-24">
+              <div className="grid grid-cols-7 gap-2 flex-1 pt-2 border-b border-[var(--border-subtle)]">
+                {WEEKDAYS.map((wd, idx) => {
+                  const count = report?.weekdayCounts?.[idx] || 0;
+                  const hPct = Math.round((count / weekdayMax) * 100);
+                  return (
+                    <div key={wd} className="flex flex-col items-center gap-1 h-full justify-end">
+                      <span className="text-[10px] tabular-nums text-[var(--text-muted)] leading-none">
+                        {count}
+                      </span>
+                      <div className="w-full flex-1 flex items-end">
+                        <div
+                          className="w-full rounded-t bg-emerald-500/80 transition-all"
+                          style={{ height: `${Math.max(count > 0 ? 8 : 2, hPct)}%` }}
+                        />
+                      </div>
                     </div>
-                    <span className="text-[10px] text-[var(--text-secondary)]">{wd}</span>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-7 gap-2 pt-1.5">
+                {WEEKDAYS.map((wd) => (
+                  <span key={wd} className="text-[10px] text-center text-[var(--text-secondary)] leading-none">
+                    {wd}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
 
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-2.5">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex-1 flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <div className="text-xs font-semibold">Coding Rhythm by Hour of Day (00–23)</div>
               <span className="text-[10px] text-[var(--text-muted)]">Local time</span>
             </div>
-            <div className="grid grid-cols-24 gap-0.5 items-end h-20 pt-2">
-              {Array.from({ length: 24 }, (_, hr) => {
-                const count = report?.hourCounts?.[hr] || 0;
-                const hPct = Math.round((count / hourMax) * 100);
-                return (
-                  <div
-                    key={hr}
-                    title={`${String(hr).padStart(2, "0")}:00 — ${count} commit(s)`}
-                    className="flex flex-col items-center gap-1 h-full justify-end"
-                  >
-                    <div className="w-full flex-1 flex items-end">
+            <div className="flex-1 flex flex-col min-h-24">
+              <div className="grid grid-cols-24 gap-1 flex-1 pt-2 border-b border-[var(--border-subtle)]">
+                {Array.from({ length: 24 }, (_, hr) => {
+                  const count = report?.hourCounts?.[hr] || 0;
+                  const hPct = Math.round((count / hourMax) * 100);
+                  return (
+                    <div
+                      key={hr}
+                      title={`${String(hr).padStart(2, "0")}:00 — ${count} commit(s)`}
+                      className="h-full flex items-end"
+                    >
                       <div
                         className="w-full rounded-t bg-sky-500/80 hover:bg-sky-400 transition-all"
-                        style={{ height: `${Math.max(count > 0 ? 10 : 3, hPct)}%` }}
+                        style={{ height: `${Math.max(count > 0 ? 8 : 2, hPct)}%` }}
                       />
                     </div>
-                    <span className="text-[9px] tabular-nums text-[var(--text-muted)]">
-                      {hr % 3 === 0 ? String(hr).padStart(2, "0") : ""}
-                    </span>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-24 gap-1 pt-1.5">
+                {Array.from({ length: 24 }, (_, hr) => (
+                  <span
+                    key={hr}
+                    className="text-[9px] text-center tabular-nums text-[var(--text-muted)] leading-none"
+                  >
+                    {String(hr).padStart(2, "0")}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
         </div>
