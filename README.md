@@ -1,19 +1,25 @@
-# README
+# Dev Dashboard
 
-## About
+Fast, keyboard-first Windows desktop manager for local repositories, disk footprint, IDE launching, and artifact cleanup — built with **Wails v2 (Go + Win32 `FindFirstFileExW`)** and **React 19 + TypeScript + Tailwind CSS v4**.
 
-This is the official Wails React-TS template.
+## Features
+- **Fast Non-Admin Disk Scanner**: Parallel Win32 `FindFirstFileExW` (`FindExInfoBasic` + `FIND_FIRST_EX_LARGE_FETCH`) with instant startup from local cache and live background refresh.
+- **WizTree-Style Disk Explorer**: Interactive squarified Treemap with subfolder drill-down and synchronized tree view.
+- **Strict Git Backup Audit**: Checks remotes, staged/modified/untracked files, hidden stashes, unpushed commits across *all* local branches, and detached HEAD reachability.
+- **Activity Pulse & Mass Fetch**: Concurrent `git fetch --all --prune` showing both local HEAD freshness and newer commits on any remote branch, plus ownership indicator (`rubikon02` vs external).
+- **Space Optimizer & Parallel Deleter**: Detects regenerable `node_modules`, `.next`, Unity `Library`/`Temp`/`Obj`, `.venv`, `target`, `bin`/`obj`, and `.gitignore`d items (protecting `.env*` and sensitive files). Uses atomic `Rename` + parallel `\\?\` deletion in the background.
+- **Safe Project Delete**: Enforces self-protection for `dev-dashboard`, audits backup readiness, warns about local-only sensitive gitignored files, and provides inline Quick Commit & Push.
+- **Smart IDE & Unity Launcher**: Auto-detects Antigravity IDE, VS Code, Cursor, JetBrains Toolbox IDEs (selected by project stack), and exact Unity Editor versions from `ProjectSettings/ProjectVersion.txt`.
+- **Keyboard-First UX**: Command Palette (`Ctrl+K`), Shortcuts Cheatsheet (`Ctrl+/` or `?`), row navigation (`↑`/`↓` or `j`/`k`), and 1-key quick actions (`o` IDE, `e` Explorer, `t` Terminal, `g` GitHub, `f` Fetch, `c` Cleanup, `p` Pin).
 
-You can configure the project by editing `wails.json`. More information about the project settings can be found
-here: https://wails.io/docs/reference/project-config
+## Build & Run
+```powershell
+# Run Go tests
+go test -v ./...
 
-## Live Development
+# Build native Windows executable (build\bin\dev-dashboard.exe)
+wails build
 
-To run in live development mode, run `wails dev` in the project directory. This will run a Vite development
-server that will provide very fast hot reload of your frontend changes. If you want to develop in a browser
-and have access to your Go methods, there is also a dev server that runs on http://localhost:34115. Connect
-to this in your browser, and you can call your Go code from devtools.
-
-## Building
-
-To build a redistributable, production mode package, use `wails build`.
+# Development hot-reload mode
+wails dev
+```
