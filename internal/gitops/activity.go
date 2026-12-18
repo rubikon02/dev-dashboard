@@ -2,13 +2,17 @@ package gitops
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"dev-dashboard/internal/types"
@@ -91,6 +95,7 @@ type rawCommit struct {
 	dateISO string
 	day     string
 	weekday int // 0=Mon .. 6=Sun
+	hour    int // 0..23
 	author  string
 	message string
 }
@@ -103,7 +108,52 @@ func BuildActivityReport(
 	onlyMine bool,
 	githubUsername string,
 ) types.ActivityReport {
-	return BuildActivityReportAt(ctx, projects, days, onlyMine, DetectUserGitIdentity(ctx, githubUsername), time.Now())
+	return BuildActivityReportWithOptions(ctx, projects, days, onlyMine, false, githubUsername)
+}
+
+// BuildActivityReportWithOptions builds an ActivityReport and optionally merges GitHub cloud contribution calendar.
+func BuildActivityReportWithOptions(
+	ctx context.Context,
+	projects []types.Project,
+	days int,
+	onlyMine bool,
+	includeCloud bool,
+	githubUsername string,
+) types.ActivityReport {
+	rep := BuildActivityReportAt(ctx, projects, days, onlyMine, DetectUserGitIdentity(ctx, githubUsername), time.Now())
+	if includeCloud && strings.TrimSpace(githubUsername) != "" {
+		if cloudMap, ok := fetchGitHubContributionDays(ctx, githubUsername, rep.Days); ok {
+			rep.CloudMerged = true
+			activeDays := 0
+			longestStreak := 0
+			runningStreak := 0
+			extraCloudCommits := 0
+
+			for i := range rep.Daily {
+				d := &rep.Daily[i]
+				if cc, exists := cloudMap[d.Date]; exists && cc > d.Count {
+					diff := cc - d.Count
+					d.CloudOnlyCount = diff
+					d.Count = cc
+					extraCloudCommits += diff
+				}
+				if d.Count > 0 {
+					activeDays++
+					runningStreak++
+					if runningStreak > longestStreak {
+						longestStreak = runningStreak
+					}
+				} else {
+					runningStreak = 0
+				}
+			}
+			rep.TotalCommits += extraCloudCommits
+			rep.ActiveDays = activeDays
+			rep.LongestStreak = longestStreak
+			rep.CurrentStreak = computeCurrentStreak(rep.Daily)
+		}
+	}
+	return rep
 }
 
 // BuildActivityReportAt builds an ActivityReport anchored at now (used directly by unit tests).
@@ -161,6 +211,8 @@ func BuildActivityReportAt(
 	dayCounts := map[string]int{}
 	dayProjectCounts := map[string]map[string]*types.ProjectDayCount{}
 	weekdayCounts := make([]int, 7)
+	hourCounts := make([]int, 24)
+	commitsByDate := map[string][]types.RecentCommitEntry{}
 
 	type projAcc struct {
 		name           string
@@ -186,6 +238,7 @@ func BuildActivityReportAt(
 			totalCommits++
 			dayCounts[c.day]++
 			weekdayCounts[c.weekday]++
+			hourCounts[c.hour]++
 
 			if dayProjectCounts[c.day] == nil {
 				dayProjectCounts[c.day] = map[string]*types.ProjectDayCount{}
@@ -206,7 +259,7 @@ func BuildActivityReportAt(
 				pa.lastCommitDate = c.dateISO
 			}
 
-			allRecent = append(allRecent, types.RecentCommitEntry{
+			entry := types.RecentCommitEntry{
 				Date:        c.day,
 				DateISO:     c.dateISO,
 				ProjectName: rr.projectName,
@@ -214,7 +267,9 @@ func BuildActivityReportAt(
 				Hash:        c.hash,
 				Author:      c.author,
 				Message:     c.message,
-			})
+			}
+			allRecent = append(allRecent, entry)
+			commitsByDate[c.day] = append(commitsByDate[c.day], entry)
 		}
 		projMap[rr.projectPath] = pa
 	}
@@ -259,18 +314,7 @@ func BuildActivityReportAt(
 		})
 	}
 
-	// Current streak: count backwards from today (if 0 today, check yesterday so active streaks don't vanish before first commit of day)
-	currentStreak := 0
-	if len(daily) > 0 {
-		idx := len(daily) - 1
-		if daily[idx].Count == 0 && idx > 0 {
-			idx--
-		}
-		for idx >= 0 && daily[idx].Count > 0 {
-			currentStreak++
-			idx--
-		}
-	}
+	currentStreak := computeCurrentStreak(daily)
 
 	// Top projects sorted by commits descending
 	topProjects := make([]types.ProjectActivitySummary, 0, len(projMap))
@@ -298,7 +342,14 @@ func BuildActivityReportAt(
 		topProjects[i].Color = projectPalette[i%len(projectPalette)]
 	}
 
-	// Recent commits sorted newest first
+	// Recent commits sorted newest first (keep full per-date map for date filtering!)
+	for dKey := range commitsByDate {
+		list := commitsByDate[dKey]
+		sort.Slice(list, func(i, j int) bool {
+			return list[i].DateISO > list[j].DateISO
+		})
+		commitsByDate[dKey] = list
+	}
 	sort.Slice(allRecent, func(i, j int) bool {
 		return allRecent[i].DateISO > allRecent[j].DateISO
 	})
@@ -312,16 +363,85 @@ func BuildActivityReportAt(
 	return types.ActivityReport{
 		Days:          days,
 		OnlyMine:      onlyMine,
+		CloudMerged:   false,
 		UserIdentity:  identity.Display(),
 		TotalCommits:  totalCommits,
 		ActiveDays:    activeDays,
 		CurrentStreak: currentStreak,
 		LongestStreak: longestStreak,
 		WeekdayCounts: weekdayCounts,
+		HourCounts:    hourCounts,
 		Daily:         daily,
 		TopProjects:   topProjects,
 		RecentCommits: allRecent,
+		CommitsByDate: commitsByDate,
 	}
+}
+
+func computeCurrentStreak(daily []types.ActivityDay) int {
+	currentStreak := 0
+	if len(daily) > 0 {
+		idx := len(daily) - 1
+		if daily[idx].Count == 0 && idx > 0 {
+			idx--
+		}
+		for idx >= 0 && daily[idx].Count > 0 {
+			currentStreak++
+			idx--
+		}
+	}
+	return currentStreak
+}
+
+func fetchGitHubContributionDays(ctx context.Context, username string, days int) (map[string]int, bool) {
+	ghPath := FindGH()
+	if ghPath == "" {
+		return nil, false
+	}
+	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+
+	to := time.Now().UTC()
+	from := to.AddDate(0, 0, -days)
+	query := fmt.Sprintf(
+		`query { user(login: %q) { contributionsCollection(from: %q, to: %q) { contributionCalendar { weeks { contributionDays { date contributionCount } } } } } }`,
+		username, from.Format(time.RFC3339), to.Format(time.RFC3339),
+	)
+	cmd := exec.CommandContext(cctx, ghPath, "api", "graphql", "-f", "query="+query)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	if err := cmd.Run(); err != nil {
+		return nil, false
+	}
+
+	var parsed struct {
+		Data struct {
+			User struct {
+				ContributionsCollection struct {
+					ContributionCalendar struct {
+						Weeks []struct {
+							ContributionDays []struct {
+								Date              string `json:"date"`
+								ContributionCount int    `json:"contributionCount"`
+							} `json:"contributionDays"`
+						} `json:"weeks"`
+					} `json:"contributionCalendar"`
+				} `json:"contributionsCollection"`
+			} `json:"user"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
+		return nil, false
+	}
+
+	out := map[string]int{}
+	for _, w := range parsed.Data.User.ContributionsCollection.ContributionCalendar.Weeks {
+		for _, d := range w.ContributionDays {
+			out[d.Date] = d.ContributionCount
+		}
+	}
+	return out, len(out) > 0
 }
 
 func readRepoCommits(
@@ -394,6 +514,7 @@ func readRepoCommits(
 			dateISO: parts[1],
 			day:     localT.Format("2006-01-02"),
 			weekday: wd,
+			hour:    localT.Hour(),
 			author:  authorName,
 			message: parts[4],
 		})

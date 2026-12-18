@@ -14,6 +14,7 @@ import (
 	"dev-dashboard/internal/config"
 	"dev-dashboard/internal/gitops"
 	"dev-dashboard/internal/launcher"
+	"dev-dashboard/internal/runner"
 	"dev-dashboard/internal/scanner"
 	"dev-dashboard/internal/types"
 
@@ -22,16 +23,18 @@ import (
 
 // App is the main Wails application facade bound to the React frontend.
 type App struct {
-	ctx          context.Context
-	store        *config.Store
-	selfPath     string
-	deleter      *scanner.Deleter
-	mu           sync.RWMutex
-	cfg          types.AppConfig
-	snapshot     types.DashboardSnapshot
-	detectedIDEs []types.DetectedIDE
-	fetchCancel  context.CancelFunc
-	scanCancel   context.CancelFunc
+	ctx           context.Context
+	store         *config.Store
+	selfPath      string
+	deleter       *scanner.Deleter
+	runnerMgr     *runner.Manager
+	mu            sync.RWMutex
+	cfg           types.AppConfig
+	snapshot      types.DashboardSnapshot
+	detectedIDEs  []types.DetectedIDE
+	commitsByDate map[string][]types.RecentCommitEntry
+	fetchCancel   context.CancelFunc
+	scanCancel    context.CancelFunc
 }
 
 // NewApp initializes config store, self-protection path, and deleter.
@@ -44,13 +47,22 @@ func NewApp() *App {
 	selfPath := scanner.DetectSelfProjectPath()
 
 	a := &App{
-		store:    store,
-		selfPath: selfPath,
-		cfg:      cfg,
+		store:         store,
+		selfPath:      selfPath,
+		cfg:           cfg,
+		commitsByDate: map[string][]types.RecentCommitEntry{},
 	}
 	a.deleter = scanner.NewDeleter(cfg.RootDirs, selfPath, func(ev types.DeleteProgressEvent) {
+		if ev.Done && ev.Error == "" && ev.BytesFreed > 0 {
+			a.recordCleanupHistory(ev)
+		}
 		if a.ctx != nil {
 			wailsruntime.EventsEmit(a.ctx, "delete:progress", ev)
+		}
+	})
+	a.runnerMgr = runner.NewManager(func(info types.RunningProcessInfo) {
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, "runner:update", info)
 		}
 	})
 	if cached, ok := store.LoadCache(); ok {
@@ -74,6 +86,9 @@ func (a *App) shutdown(ctx context.Context) {
 		a.scanCancel()
 	}
 	a.mu.Unlock()
+	if a.runnerMgr != nil {
+		a.runnerMgr.StopAll()
+	}
 }
 
 // GetInitialState returns persisted config, cached snapshot (for instant startup), and detected IDEs.
@@ -257,6 +272,7 @@ func (a *App) ScanAll() (types.DashboardSnapshot, error) {
 	}
 
 	// Mark duplicate remotes (e.g. metro-simulator & metro-simulator.old)
+	dupSet := map[string]map[string]bool{}
 	for i := range projects {
 		nr := projects[i].Git.NormalizedRemote
 		if nr == "" {
@@ -265,13 +281,47 @@ func (a *App) ScanAll() (types.DashboardSnapshot, error) {
 		group := remoteGroups[nr]
 		if len(group) > 1 {
 			var others []string
+			if dupSet[projects[i].Path] == nil {
+				dupSet[projects[i].Path] = map[string]bool{}
+			}
 			for _, gp := range group {
 				if !strings.EqualFold(gp, projects[i].Path) {
 					others = append(others, gp)
+					dupSet[projects[i].Path][strings.ToLower(gp)] = true
 				}
 			}
 			projects[i].DuplicateRemotePaths = others
 		}
+	}
+
+	// Mark related projects sharing a normalized name stem (e.g. thesis vs thesis final)
+	stemGroups := map[string][]string{}
+	for _, p := range projects {
+		if p.IsHidden || p.SuggestedTool {
+			continue
+		}
+		stem := normalizeProjectStem(p.Name)
+		if len(stem) >= 4 {
+			stemGroups[stem] = append(stemGroups[stem], p.Path)
+		}
+	}
+	for i := range projects {
+		stem := normalizeProjectStem(projects[i].Name)
+		group := stemGroups[stem]
+		if len(group) <= 1 {
+			continue
+		}
+		var related []string
+		for _, gp := range group {
+			if strings.EqualFold(gp, projects[i].Path) {
+				continue
+			}
+			if dupSet[projects[i].Path][strings.ToLower(gp)] {
+				continue
+			}
+			related = append(related, gp)
+		}
+		projects[i].RelatedProjectPaths = related
 	}
 
 	sort.Slice(projects, func(i, j int) bool {
@@ -367,13 +417,205 @@ func (a *App) GetProjectArtifacts(projectPath string) (types.ProjectArtifacts, e
 }
 
 // GetActivityReport aggregates recent git commit activity across all discovered git projects.
-func (a *App) GetActivityReport(days int, onlyMine bool) (types.ActivityReport, error) {
+func (a *App) GetActivityReport(days int, onlyMine bool, includeCloud bool) (types.ActivityReport, error) {
 	a.mu.RLock()
 	projects := append([]types.Project(nil), a.snapshot.Projects...)
 	ghUser := a.cfg.GitHubUsername
 	a.mu.RUnlock()
 
-	return gitops.BuildActivityReport(a.baseContext(), projects, days, onlyMine, ghUser), nil
+	rep := gitops.BuildActivityReportWithOptions(a.baseContext(), projects, days, onlyMine, includeCloud, ghUser)
+	a.mu.Lock()
+	a.commitsByDate = rep.CommitsByDate
+	a.mu.Unlock()
+	return rep, nil
+}
+
+// GetActivityCommitsForDate returns all cached commits for a specific YYYY-MM-DD date from the latest report.
+func (a *App) GetActivityCommitsForDate(date string) []types.RecentCommitEntry {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.commitsByDate == nil {
+		return []types.RecentCommitEntry{}
+	}
+	list := a.commitsByDate[strings.TrimSpace(date)]
+	if list == nil {
+		return []types.RecentCommitEntry{}
+	}
+	out := make([]types.RecentCommitEntry, len(list))
+	copy(out, list)
+	return out
+}
+
+// ListGitHubRepos fetches the user's GitHub repositories and maps local clones.
+func (a *App) ListGitHubRepos() ([]types.GitHubRepo, error) {
+	a.mu.RLock()
+	projects := append([]types.Project(nil), a.snapshot.Projects...)
+	ghUser := a.cfg.GitHubUsername
+	a.mu.RUnlock()
+	return gitops.ListGitHubRepos(a.baseContext(), ghUser, projects)
+}
+
+// CloneRepo clones a remote repository into one of the configured workspace root folders.
+func (a *App) CloneRepo(remoteURL, targetRootDir, folderName string) (string, error) {
+	a.mu.RLock()
+	roots := append([]string(nil), a.cfg.RootDirs...)
+	a.mu.RUnlock()
+	if strings.TrimSpace(targetRootDir) == "" && len(roots) > 0 {
+		targetRootDir = roots[0]
+	}
+	return gitops.CloneRepo(a.baseContext(), remoteURL, targetRootDir, folderName, roots)
+}
+
+// RemoveArchivedProject removes an entry from ArchivedProjects in config.
+func (a *App) RemoveArchivedProject(remoteURL string) (types.AppConfig, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	next := make([]types.ArchivedProject, 0, len(a.cfg.ArchivedProjects))
+	for _, ap := range a.cfg.ArchivedProjects {
+		if strings.EqualFold(ap.RemoteURL, remoteURL) {
+			continue
+		}
+		next = append(next, ap)
+	}
+	a.cfg.ArchivedProjects = next
+	err := a.store.SaveConfig(a.cfg)
+	return a.cfg, err
+}
+
+// ListStashes returns parsed git stashes for a repo.
+func (a *App) ListStashes(repoPath string) ([]types.StashEntry, error) {
+	return gitops.ListStashes(a.baseContext(), filepath.Clean(repoPath))
+}
+
+// GetStashDiff returns the patch diff for a stash ref.
+func (a *App) GetStashDiff(repoPath, ref string) (string, error) {
+	return gitops.GetStashDiff(a.baseContext(), filepath.Clean(repoPath), ref)
+}
+
+// ApplyStash applies or pops a stash entry and updates snapshot GitInfo.
+func (a *App) ApplyStash(repoPath, ref string, pop bool) (types.GitInfo, error) {
+	clean := filepath.Clean(repoPath)
+	a.mu.RLock()
+	ghUser := a.cfg.GitHubUsername
+	a.mu.RUnlock()
+	info, err := gitops.ApplyStash(a.baseContext(), clean, ref, pop, ghUser)
+	a.updateProjectGit(clean, info)
+	return info, err
+}
+
+// DropStash removes a stash entry and updates snapshot GitInfo.
+func (a *App) DropStash(repoPath, ref string) (types.GitInfo, error) {
+	clean := filepath.Clean(repoPath)
+	a.mu.RLock()
+	ghUser := a.cfg.GitHubUsername
+	a.mu.RUnlock()
+	info, err := gitops.DropStash(a.baseContext(), clean, ref, ghUser)
+	a.updateProjectGit(clean, info)
+	return info, err
+}
+
+// ListMergedBranches returns local branches already merged into HEAD.
+func (a *App) ListMergedBranches(repoPath string) ([]string, error) {
+	return gitops.ListMergedBranches(a.baseContext(), filepath.Clean(repoPath))
+}
+
+// DeleteLocalBranch safely deletes a merged local branch (`git branch -d`).
+func (a *App) DeleteLocalBranch(repoPath, branch string) (types.GitInfo, error) {
+	clean := filepath.Clean(repoPath)
+	a.mu.RLock()
+	ghUser := a.cfg.GitHubUsername
+	a.mu.RUnlock()
+	info, err := gitops.DeleteLocalBranch(a.baseContext(), clean, branch, ghUser)
+	a.updateProjectGit(clean, info)
+	return info, err
+}
+
+// PullSafe performs a conflict-free `git pull --ff-only` and refreshes GitInfo.
+func (a *App) PullSafe(repoPath string) (types.GitInfo, error) {
+	clean := filepath.Clean(repoPath)
+	a.mu.RLock()
+	ghUser := a.cfg.GitHubUsername
+	a.mu.RUnlock()
+	info, err := gitops.PullSafe(a.baseContext(), clean, ghUser)
+	a.updateProjectGit(clean, info)
+	return info, err
+}
+
+// GetWorkingDiff returns the diff or untracked preview for a changed file in repoPath.
+func (a *App) GetWorkingDiff(repoPath, relPath string) (string, error) {
+	return gitops.GetWorkingDiff(a.baseContext(), filepath.Clean(repoPath), relPath)
+}
+
+// ScanLargeFiles returns the largest files (>= minMB) across workspace roots.
+func (a *App) ScanLargeFiles(minMB int, limit int) []types.LargeFileEntry {
+	if minMB <= 0 {
+		minMB = 50
+	}
+	a.mu.RLock()
+	roots := append([]string(nil), a.cfg.RootDirs...)
+	projects := append([]types.Project(nil), a.snapshot.Projects...)
+	a.mu.RUnlock()
+	return scanner.ScanLargeFiles(a.baseContext(), roots, projects, int64(minMB)*1024*1024, limit)
+}
+
+// InspectEnvFiles parses .env* files in projectPath and compares against .env.example.
+func (a *App) InspectEnvFiles(projectPath string) ([]types.EnvFileSummary, error) {
+	return scanner.InspectEnvFiles(filepath.Clean(projectPath))
+}
+
+// ExportEnvBackup exports all .env* files from projectPath into destDir.
+func (a *App) ExportEnvBackup(projectPath, destDir string) (string, error) {
+	outDir, count, err := scanner.ExportEnvBackup(filepath.Clean(projectPath), destDir)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Exported %d file(s) to %s", count, outDir), nil
+}
+
+// InspectProjectHealth checks dependencies, Python venv, and Unity Editor status.
+func (a *App) InspectProjectHealth(projectPath string) types.ProjectHealth {
+	clean := filepath.Clean(projectPath)
+	a.mu.RLock()
+	ides := append([]types.DetectedIDE(nil), a.detectedIDEs...)
+	unityVer := ""
+	for _, p := range a.snapshot.Projects {
+		if strings.EqualFold(p.Path, clean) {
+			unityVer = p.UnityVersion
+			break
+		}
+	}
+	a.mu.RUnlock()
+	return scanner.InspectProjectHealth(clean, unityVer, ides)
+}
+
+// DetectProjectScripts returns runnable dev/build/test scripts for a project.
+func (a *App) DetectProjectScripts(projectPath string) []types.RunnableScript {
+	return runner.DetectScripts(filepath.Clean(projectPath))
+}
+
+// StartProjectScript starts a detected script for a project.
+func (a *App) StartProjectScript(projectPath, scriptID string) (types.RunningProcessInfo, error) {
+	return a.runnerMgr.StartScript(filepath.Clean(projectPath), scriptID)
+}
+
+// StopProjectScript kills the managed running process tree for projectPath.
+func (a *App) StopProjectScript(projectPath string) error {
+	return a.runnerMgr.StopProject(filepath.Clean(projectPath))
+}
+
+// ListRunningScripts returns all managed processes started by Dev Dashboard.
+func (a *App) ListRunningScripts() []types.RunningProcessInfo {
+	return a.runnerMgr.ListRunning()
+}
+
+// ListActiveDevPorts returns active listening TCP dev ports on localhost.
+func (a *App) ListActiveDevPorts() ([]types.ListeningPort, error) {
+	return runner.ListActiveDevPorts(a.baseContext())
+}
+
+// KillDevPID terminates a listening dev process tree by PID.
+func (a *App) KillDevPID(pid int) error {
+	return runner.KillPID(pid)
 }
 
 // FetchAllRepos starts concurrent `git fetch --all --prune` across all projects with remotes.
@@ -528,6 +770,9 @@ func (a *App) DeleteProject(projectPath string, useRecycleBin bool) (string, err
 			a.snapshot.TotalFiles -= p.TotalFiles
 			a.snapshot.TotalDirs -= p.TotalDirs
 			a.snapshot.ReclaimableBytes -= p.ReclaimableBytes
+			if p.Git.HasRemote && p.Git.RemoteURL != "" {
+				a.recordArchivedProjectLocked(p)
+			}
 			continue
 		}
 		filtered = append(filtered, p)
@@ -703,6 +948,57 @@ func (a *App) emit(event string, payload any) {
 	if a.ctx != nil {
 		wailsruntime.EventsEmit(a.ctx, event, payload)
 	}
+}
+
+func (a *App) recordCleanupHistory(ev types.DeleteProgressEvent) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	projName := ev.Label
+	if idx := strings.Index(ev.Label, " / "); idx > 0 {
+		projName = ev.Label[:idx]
+	}
+	rec := types.CleanupRecord{
+		Timestamp:    time.Now().Format(time.RFC3339),
+		ProjectName:  projName,
+		Label:        ev.Label,
+		BytesFreed:   ev.BytesFreed,
+		FilesDeleted: ev.FilesDeleted,
+	}
+	a.cfg.CleanupHistory = append([]types.CleanupRecord{rec}, a.cfg.CleanupHistory...)
+	if len(a.cfg.CleanupHistory) > 200 {
+		a.cfg.CleanupHistory = a.cfg.CleanupHistory[:200]
+	}
+	_ = a.store.SaveConfig(a.cfg)
+}
+
+func (a *App) recordArchivedProjectLocked(p types.Project) {
+	next := make([]types.ArchivedProject, 0, len(a.cfg.ArchivedProjects)+1)
+	next = append(next, types.ArchivedProject{
+		Name:          p.Name,
+		RemoteURL:     p.Git.RemoteURL,
+		WebURL:        p.Git.WebURL,
+		DeletedAt:     time.Now().Format(time.RFC3339),
+		LastSizeBytes: p.TotalBytes,
+	})
+	for _, existing := range a.cfg.ArchivedProjects {
+		if !strings.EqualFold(existing.RemoteURL, p.Git.RemoteURL) {
+			next = append(next, existing)
+		}
+	}
+	if len(next) > 100 {
+		next = next[:100]
+	}
+	a.cfg.ArchivedProjects = next
+	_ = a.store.SaveConfig(a.cfg)
+}
+
+func normalizeProjectStem(name string) string {
+	s := strings.ToLower(strings.TrimSpace(name))
+	for _, suffix := range []string{".old", "-old", "_old", " final", "-final", "_final", "-reboot", "_reboot", "-main", "_main", "-client", "-server"} {
+		s = strings.TrimSuffix(s, suffix)
+	}
+	s = strings.NewReplacer("-", "", "_", "", " ", "", ".", "").Replace(s)
+	return s
 }
 
 func toNormalizedSet(items []string) map[string]bool {

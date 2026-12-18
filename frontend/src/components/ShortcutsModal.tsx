@@ -18,7 +18,7 @@ export function ShortcutsModal({ open, onOpenChange }: ShortcutsModalProps) {
         { keys: ["Ctrl", "R"], desc: "Rescan workspace disk & git" },
         { keys: ["Shift", "F"], desc: "Mass fetch all repositories" },
         { keys: ["/"], desc: "Focus search filter input" },
-        { keys: ["1", "2", "3", "4"], desc: "Switch Projects / Disk / Optimizer / Activity" },
+        { keys: ["1", "2", "3", "4", "5"], desc: "Switch Projects / Disk / Optimizer / Activity / GitHub" },
         { keys: ["Esc"], desc: "Close drawer / modal / clear focus" },
       ],
     },

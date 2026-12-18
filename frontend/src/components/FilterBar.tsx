@@ -1,7 +1,7 @@
 import * as React from "react";
-import { Search, X } from "lucide-react";
+import { AlignJustify, Rows3, Search, X } from "lucide-react";
 import { cn, FilterPreset } from "../lib/utils";
-import { Input, Kbd } from "./ui/primitives";
+import { Button, Input, Kbd } from "./ui/primitives";
 
 interface FilterBarProps {
   search: string;
@@ -11,6 +11,8 @@ interface FilterBarProps {
   onFilterChange: (f: FilterPreset) => void;
   githubUsername: string;
   counts: Record<FilterPreset, number>;
+  density: "comfortable" | "compact";
+  onToggleDensity: () => void;
 }
 
 export function FilterBar({
@@ -21,6 +23,8 @@ export function FilterBar({
   onFilterChange,
   githubUsername,
   counts,
+  density,
+  onToggleDensity,
 }: FilterBarProps) {
   const pills: { id: FilterPreset; label: string }[] = [
     { id: "all", label: "All" },
@@ -61,7 +65,7 @@ export function FilterBar({
         )}
       </div>
 
-      <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+      <div className="flex items-center gap-1 overflow-x-auto pb-0.5 flex-1">
         {pills.map((p) => {
           const active = activeFilter === p.id;
           const cnt = counts[p.id] ?? 0;
@@ -82,6 +86,19 @@ export function FilterBar({
           );
         })}
       </div>
+
+      <Button
+        variant="default"
+        size="icon"
+        onClick={onToggleDensity}
+        title={density === "compact" ? "Switch to comfortable rows" : "Switch to compact rows"}
+      >
+        {density === "compact" ? (
+          <Rows3 className="h-3.5 w-3.5" />
+        ) : (
+          <AlignJustify className="h-3.5 w-3.5" />
+        )}
+      </Button>
     </div>
   );
 }

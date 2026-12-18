@@ -1,23 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import {
+  ApplyStash,
   CancelFetch,
   CleanPaths,
+  CloneRepo,
+  DeleteLocalBranch,
   DeleteProject,
+  DropStash,
   FetchAllRepos,
   FetchRepo,
   GetInitialState,
   InitGit,
+  ListRunningScripts,
   OpenFolder,
   OpenInTool,
   OpenURL,
   PublishToGitHub,
+  PullSafe,
   PushRepo,
   QuickCommitAndPush,
   RefreshIDEs,
   RefreshProject,
+  RemoveArchivedProject,
   SaveProjectMeta,
   ScanAll,
+  StartProjectScript,
+  StopProjectScript,
   ToggleContainer,
   ToggleHidden,
   TogglePin,
@@ -82,6 +91,7 @@ export function useDashboardData() {
   });
 
   const [deleteJobs, setDeleteJobs] = useState<Record<string, DeleteJobState>>({});
+  const [runningProcs, setRunningProcs] = useState<Record<string, types.RunningProcessInfo>>({});
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const scanRunningRef = useRef(false);
 
@@ -149,6 +159,15 @@ export function useDashboardData() {
         pushToast(`Failed to load initial state: ${String(err)}`, "error");
       });
 
+    ListRunningScripts()
+      .then((list) => {
+        if (!mounted || !Array.isArray(list)) return;
+        const m: Record<string, types.RunningProcessInfo> = {};
+        for (const item of list) m[normalizePath(item.projectPath)] = item;
+        setRunningProcs(m);
+      })
+      .catch(() => {});
+
     const offScanProg = EventsOn("scan:progress", (ev: any) => {
       setScanProgress({
         active: ev.phase !== "done",
@@ -207,6 +226,11 @@ export function useDashboardData() {
           pushToast(`Cleanup issue (${ev.label}): ${ev.error}`, "error");
         } else {
           pushToast(`Cleaned ${ev.label}`, "success");
+          GetInitialState()
+            .then((st) => {
+              if (st?.config) setConfig(st.config);
+            })
+            .catch(() => {});
         }
         setTimeout(() => {
           setDeleteJobs((prev) => {
@@ -218,12 +242,21 @@ export function useDashboardData() {
       }
     });
 
+    const offRunnerUpdate = EventsOn("runner:update", (info: types.RunningProcessInfo) => {
+      if (!info?.projectPath) return;
+      setRunningProcs((prev) => ({
+        ...prev,
+        [normalizePath(info.projectPath)]: info,
+      }));
+    });
+
     return () => {
       mounted = false;
       offScanProg();
       offScanComplete();
       offFetchProg();
       offDeleteProg();
+      offRunnerUpdate();
     };
   }, [applyTheme, pushToast, triggerScan]);
 
@@ -494,24 +527,101 @@ export function useDashboardData() {
     [pushToast]
   );
 
+  const applyProjectGit = useCallback((projectPath: string, git: types.GitInfo) => {
+    const norm = normalizePath(projectPath);
+    setSnapshot((prev) =>
+      prev
+        ? ({
+            ...prev,
+            projects: prev.projects.map((p) =>
+              normalizePath(p.path) === norm ? { ...p, git } : p
+            ),
+          } as types.DashboardSnapshot)
+        : prev
+    );
+  }, []);
+
+  const pullSafe = useCallback(
+    async (projectPath: string) => {
+      const git = await PullSafe(projectPath);
+      applyProjectGit(projectPath, git);
+      pushToast("Pulled latest changes (fast-forward)", "success");
+      return git;
+    },
+    [applyProjectGit, pushToast]
+  );
+
+  const applyStash = useCallback(
+    async (projectPath: string, ref: string, pop: boolean) => {
+      const git = await ApplyStash(projectPath, ref, pop);
+      applyProjectGit(projectPath, git);
+      pushToast(pop ? `Popped ${ref}` : `Applied ${ref}`, "success");
+      return git;
+    },
+    [applyProjectGit, pushToast]
+  );
+
+  const dropStash = useCallback(
+    async (projectPath: string, ref: string) => {
+      const git = await DropStash(projectPath, ref);
+      applyProjectGit(projectPath, git);
+      pushToast(`Dropped ${ref}`, "info");
+      return git;
+    },
+    [applyProjectGit, pushToast]
+  );
+
+  const deleteLocalBranch = useCallback(
+    async (projectPath: string, branch: string) => {
+      const git = await DeleteLocalBranch(projectPath, branch);
+      applyProjectGit(projectPath, git);
+      pushToast(`Deleted branch ${branch}`, "info");
+      return git;
+    },
+    [applyProjectGit, pushToast]
+  );
+
+  const cloneRepository = useCallback(
+    async (remoteURL: string, targetRootDir: string, folderName: string) => {
+      const dest = await CloneRepo(remoteURL, targetRootDir, folderName);
+      pushToast(`Cloned into ${dest}`, "success");
+      await triggerScan();
+      return dest;
+    },
+    [pushToast, triggerScan]
+  );
+
+  const removeArchived = useCallback(async (remoteURL: string) => {
+    const nextCfg = await RemoveArchivedProject(remoteURL);
+    setConfig(nextCfg);
+  }, []);
+
+  const startScript = useCallback(
+    async (projectPath: string, scriptID: string) => {
+      const info = await StartProjectScript(projectPath, scriptID);
+      setRunningProcs((prev) => ({ ...prev, [normalizePath(projectPath)]: info }));
+      pushToast(`Started ${info.scriptName} in ${info.projectName}`, "success");
+      return info;
+    },
+    [pushToast]
+  );
+
+  const stopScript = useCallback(
+    async (projectPath: string) => {
+      await StopProjectScript(projectPath);
+      pushToast("Stopped running process", "info");
+    },
+    [pushToast]
+  );
+
   const publishRepoToGitHub = useCallback(
     async (projectPath: string, repoName: string, isPrivate: boolean) => {
       const git = await PublishToGitHub(projectPath, repoName, isPrivate);
-      const norm = normalizePath(projectPath);
-      setSnapshot((prev) =>
-        prev
-          ? ({
-              ...prev,
-              projects: prev.projects.map((p) =>
-                normalizePath(p.path) === norm ? { ...p, git } : p
-              ),
-            } as types.DashboardSnapshot)
-          : prev
-      );
+      applyProjectGit(projectPath, git);
       pushToast(`Published ${repoName} to GitHub`, "success");
       return git;
     },
-    [pushToast]
+    [applyProjectGit, pushToast]
   );
 
   return {
@@ -522,6 +632,7 @@ export function useDashboardData() {
     scanProgress,
     fetchProgress,
     deleteJobs,
+    runningProcs,
     toasts,
     pushToast,
     triggerScan,
@@ -544,5 +655,13 @@ export function useDashboardData() {
     pushOnly,
     initGitRepo,
     publishRepoToGitHub,
+    pullSafe,
+    applyStash,
+    dropStash,
+    deleteLocalBranch,
+    cloneRepository,
+    removeArchived,
+    startScript,
+    stopScript,
   };
 }

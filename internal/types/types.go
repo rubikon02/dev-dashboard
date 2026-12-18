@@ -14,6 +14,29 @@ type AppConfig struct {
 	CustomIDEPaths    map[string]string   `json:"customIdePaths"`
 	Theme             string              `json:"theme"` // "dark" | "light"
 	AutoScanOnStartup bool                `json:"autoScanOnStartup"`
+	Density           string              `json:"density"` // "comfortable" | "compact"
+	SortBy            string              `json:"sortBy"`
+	SortDesc          bool                `json:"sortDesc"`
+	ArchivedProjects  []ArchivedProject   `json:"archivedProjects"`
+	CleanupHistory    []CleanupRecord     `json:"cleanupHistory"`
+}
+
+// ArchivedProject records a local project with a remote that was deleted to free disk space.
+type ArchivedProject struct {
+	Name          string `json:"name"`
+	RemoteURL     string `json:"remoteUrl"`
+	WebURL        string `json:"webUrl"`
+	DeletedAt     string `json:"deletedAt"`
+	LastSizeBytes int64  `json:"lastSizeBytes"`
+}
+
+// CleanupRecord tracks freed bytes from artifact or project deletions over time.
+type CleanupRecord struct {
+	Timestamp    string `json:"timestamp"`
+	ProjectName  string `json:"projectName"`
+	Label        string `json:"label"`
+	BytesFreed   int64  `json:"bytesFreed"`
+	FilesDeleted int64  `json:"filesDeleted"`
 }
 
 // DirNode represents a directory or synthetic "Other files" entry in a disk usage tree.
@@ -169,6 +192,7 @@ type Project struct {
 	ReclaimableBytes     int64           `json:"reclaimableBytes"`
 	Git                  GitInfo         `json:"git"`
 	DuplicateRemotePaths []string        `json:"duplicateRemotePaths,omitempty"`
+	RelatedProjectPaths  []string        `json:"relatedProjectPaths,omitempty"`
 	RecommendedIDE       string          `json:"recommendedIde"`
 	DiskTree             *DirNode        `json:"diskTree,omitempty"`
 }
@@ -244,9 +268,10 @@ type ProjectDayCount struct {
 
 // ActivityDay represents one calendar day in the GitHub-style contribution heatmap.
 type ActivityDay struct {
-	Date        string            `json:"date"`
-	Count       int               `json:"count"`
-	TopProjects []ProjectDayCount `json:"topProjects"`
+	Date           string            `json:"date"`
+	Count          int               `json:"count"`
+	CloudOnlyCount int               `json:"cloudOnlyCount"`
+	TopProjects    []ProjectDayCount `json:"topProjects"`
 }
 
 // ProjectActivitySummary aggregates commit work across a time window for a single project.
@@ -273,15 +298,114 @@ type RecentCommitEntry struct {
 
 // ActivityReport aggregates contribution heatmap, per-project breakdown, streaks, and recent commits.
 type ActivityReport struct {
-	Days          int                      `json:"days"`
-	OnlyMine      bool                     `json:"onlyMine"`
-	UserIdentity  string                   `json:"userIdentity"`
-	TotalCommits  int                      `json:"totalCommits"`
-	ActiveDays    int                      `json:"activeDays"`
-	CurrentStreak int                      `json:"currentStreak"`
-	LongestStreak int                      `json:"longestStreak"`
-	WeekdayCounts []int                    `json:"weekdayCounts"`
-	Daily         []ActivityDay            `json:"daily"`
-	TopProjects   []ProjectActivitySummary `json:"topProjects"`
-	RecentCommits []RecentCommitEntry      `json:"recentCommits"`
+	Days           int                            `json:"days"`
+	OnlyMine       bool                           `json:"onlyMine"`
+	CloudMerged    bool                           `json:"cloudMerged"`
+	UserIdentity   string                         `json:"userIdentity"`
+	TotalCommits   int                            `json:"totalCommits"`
+	ActiveDays     int                            `json:"activeDays"`
+	CurrentStreak  int                            `json:"currentStreak"`
+	LongestStreak  int                            `json:"longestStreak"`
+	WeekdayCounts  []int                          `json:"weekdayCounts"`
+	HourCounts     []int                          `json:"hourCounts"`
+	Daily          []ActivityDay                  `json:"daily"`
+	TopProjects    []ProjectActivitySummary       `json:"topProjects"`
+	RecentCommits  []RecentCommitEntry            `json:"recentCommits"`
+	CommitsByDate  map[string][]RecentCommitEntry `json:"-"`
+}
+
+// GitHubRepo describes a repository fetched from the user's GitHub account via gh CLI.
+type GitHubRepo struct {
+	Name            string `json:"name"`
+	FullName        string `json:"fullName"`
+	Description     string `json:"description"`
+	URL             string `json:"url"`
+	SSHURL          string `json:"sshUrl"`
+	IsPrivate       bool   `json:"isPrivate"`
+	IsArchived      bool   `json:"isArchived"`
+	PushedAt        string `json:"pushedAt"`
+	DiskUsageKB     int64  `json:"diskUsageKb"`
+	PrimaryLanguage string `json:"primaryLanguage"`
+	ClonedLocalPath string `json:"clonedLocalPath,omitempty"`
+}
+
+// StashEntry represents an entry in `git stash list`.
+type StashEntry struct {
+	Index   int    `json:"index"`
+	Ref     string `json:"ref"`
+	Branch  string `json:"branch"`
+	Message string `json:"message"`
+	Date    string `json:"date"`
+}
+
+// LargeFileEntry represents a large file (>= threshold) found in the workspace.
+type LargeFileEntry struct {
+	Name         string    `json:"name"`
+	Path         string    `json:"path"`
+	ProjectName  string    `json:"projectName"`
+	ProjectPath  string    `json:"projectPath"`
+	Bytes        int64     `json:"bytes"`
+	ModTime      time.Time `json:"modTime"`
+	InGitRepo    bool      `json:"inGitRepo"`
+	IsGitTracked bool      `json:"isGitTracked"`
+	SuggestLFS   bool      `json:"suggestLfs"`
+}
+
+// EnvVarEntry holds a single parsed key-value pair from a .env file.
+type EnvVarEntry struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+	Line  int    `json:"line"`
+}
+
+// EnvFileSummary represents a parsed .env* file and its key comparison against .env.example.
+type EnvFileSummary struct {
+	RelPath            string        `json:"relPath"`
+	FullPath           string        `json:"fullPath"`
+	Vars               []EnvVarEntry `json:"vars"`
+	MissingFromExample []string      `json:"missingFromExample"`
+	ExtraNotInExample  []string      `json:"extraNotInExample"`
+}
+
+// ProjectHealth summarizes dependency versions, Python venv status, Unity match, and warnings.
+type ProjectHealth struct {
+	PackageManager       string            `json:"packageManager,omitempty"`
+	Frameworks           []string          `json:"frameworks"`
+	Details              map[string]string `json:"details"`
+	PythonVenvStatus     string            `json:"pythonVenvStatus"` // "ok" | "broken" | "none"
+	PythonVenvDetail     string            `json:"pythonVenvDetail,omitempty"`
+	UnityEditorInstalled bool              `json:"unityEditorInstalled"`
+	Warnings             []string          `json:"warnings"`
+}
+
+// RunnableScript describes a detected dev/build/test command for a project.
+type RunnableScript struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Command string `json:"command"`
+	Source  string `json:"source"` // npm, pnpm, bun, docker, wails, go
+}
+
+// RunningProcessInfo describes a dev server or script started from Dev Dashboard.
+type RunningProcessInfo struct {
+	ProjectPath string   `json:"projectPath"`
+	ProjectName string   `json:"projectName"`
+	ScriptID    string   `json:"scriptId"`
+	ScriptName  string   `json:"scriptName"`
+	Command     string   `json:"command"`
+	PID         int      `json:"pid"`
+	Status      string   `json:"status"` // running, stopped, error
+	DetectedURL string   `json:"detectedUrl,omitempty"`
+	RecentLines []string `json:"recentLines"`
+	StartedAt   string   `json:"startedAt"`
+	ExitError   string   `json:"exitError,omitempty"`
+}
+
+// ListeningPort describes an active local TCP listening port (e.g. dev server on localhost).
+type ListeningPort struct {
+	Port        int    `json:"port"`
+	Address     string `json:"address"`
+	PID         int    `json:"pid"`
+	ProcessName string `json:"processName"`
+	URL         string `json:"url"`
 }

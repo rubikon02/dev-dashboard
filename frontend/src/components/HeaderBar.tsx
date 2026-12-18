@@ -1,9 +1,11 @@
 import {
   Activity,
+  Cloud,
   FolderGit2,
   HardDrive,
   Keyboard,
   Moon,
+  Play,
   RefreshCw,
   Search,
   Settings,
@@ -25,6 +27,8 @@ interface HeaderBarProps {
   scanActive: boolean;
   onOpenShortcuts: () => void;
   onOpenSettings: () => void;
+  onOpenPorts: () => void;
+  runningCount: number;
   theme: string;
   onToggleTheme: () => void;
 }
@@ -40,14 +44,17 @@ export function HeaderBar({
   scanActive,
   onOpenShortcuts,
   onOpenSettings,
+  onOpenPorts,
+  runningCount,
   theme,
   onToggleTheme,
 }: HeaderBarProps) {
   const navItems: { id: AppView; label: string; kbd: string; icon: React.ReactNode }[] = [
     { id: "projects", label: "Projects", kbd: "1", icon: <FolderGit2 className="h-3.5 w-3.5" /> },
-    { id: "disk", label: "Disk Explorer", kbd: "2", icon: <HardDrive className="h-3.5 w-3.5" /> },
-    { id: "optimizer", label: "Space Optimizer", kbd: "3", icon: <Sparkles className="h-3.5 w-3.5" /> },
+    { id: "disk", label: "Disk", kbd: "2", icon: <HardDrive className="h-3.5 w-3.5" /> },
+    { id: "optimizer", label: "Optimizer", kbd: "3", icon: <Sparkles className="h-3.5 w-3.5" /> },
     { id: "activity", label: "Activity", kbd: "4", icon: <Activity className="h-3.5 w-3.5" /> },
+    { id: "github", label: "GitHub", kbd: "5", icon: <Cloud className="h-3.5 w-3.5" /> },
   ];
 
   return (
@@ -111,6 +118,18 @@ export function HeaderBar({
         <Button variant="default" size="sm" onClick={onRescan} disabled={scanActive} title="Rescan workspace (Ctrl+R)">
           <RefreshCw className={cn("h-3.5 w-3.5", scanActive && "animate-spin text-sky-500")} />
           <span className="hidden lg:inline">Rescan</span>
+        </Button>
+
+        <Button
+          variant="default"
+          size="sm"
+          onClick={onOpenPorts}
+          title="Running Dev Servers & Active Localhost Ports"
+          className={cn(runningCount > 0 && "border-emerald-500/40 text-emerald-500")}
+        >
+          <Play className={cn("h-3 w-3", runningCount > 0 && "fill-emerald-500")} />
+          <span className="hidden xl:inline">Servers</span>
+          {runningCount > 0 && <span className="tabular-nums font-semibold">{runningCount}</span>}
         </Button>
 
         <Button variant="ghost" size="icon" onClick={onOpenShortcuts} title="Keyboard shortcuts (Ctrl+/)">

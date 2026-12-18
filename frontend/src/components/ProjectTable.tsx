@@ -47,6 +47,10 @@ interface ProjectTableProps {
   looseFiles: types.LooseFile[];
   detectedIDEs: types.DetectedIDE[];
   selectedPath: string | null;
+  density: "comfortable" | "compact";
+  sortBy: string;
+  sortDesc: boolean;
+  onSortChange: (id: string, desc: boolean) => void;
   onSelectPath: (path: string) => void;
   onOpenDrawer: (project: types.Project, tab?: DrawerTab) => void;
   onOpenTool: (projectPath: string, toolID: string) => void;
@@ -61,6 +65,10 @@ export const ProjectTable = memo(function ProjectTable({
   looseFiles,
   detectedIDEs,
   selectedPath,
+  density,
+  sortBy,
+  sortDesc,
+  onSortChange,
   onSelectPath,
   onOpenDrawer,
   onOpenTool,
@@ -69,7 +77,10 @@ export const ProjectTable = memo(function ProjectTable({
   onFetchRepo,
   onTogglePin,
 }: ProjectTableProps) {
-  const [sorting, setSorting] = useState<SortingState>([{ id: "totalBytes", desc: true }]);
+  const sorting = useMemo<SortingState>(
+    () => [{ id: sortBy || "totalBytes", desc: sortDesc }],
+    [sortBy, sortDesc]
+  );
   const [showLoose, setShowLoose] = useState(false);
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
 
@@ -444,7 +455,12 @@ export const ProjectTable = memo(function ProjectTable({
     data: projects,
     columns,
     state: { sorting },
-    onSortingChange: setSorting,
+    onSortingChange: (updater) => {
+      const next = typeof updater === "function" ? updater(sorting) : updater;
+      if (next[0]) {
+        onSortChange(next[0].id, Boolean(next[0].desc));
+      }
+    },
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
   });
@@ -518,7 +534,13 @@ export const ProjectTable = memo(function ProjectTable({
                     )}
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-3.5 py-2.5 align-middle">
+                      <td
+                        key={cell.id}
+                        className={cn(
+                          "px-3.5 align-middle",
+                          density === "compact" ? "py-1.5" : "py-2.5"
+                        )}
+                      >
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}

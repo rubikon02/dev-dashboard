@@ -1,9 +1,11 @@
 import { useCallback, useMemo, useRef, useState } from "react";
+import { ActivePortsModal } from "./components/ActivePortsModal";
 import { ActivityView } from "./components/ActivityView";
 import { BackgroundTasksBar } from "./components/BackgroundTasksBar";
 import { CommandPalette } from "./components/CommandPalette";
 import { DiskOverviewView } from "./components/DiskOverviewView";
 import { FilterBar } from "./components/FilterBar";
+import { GitHubCloudView } from "./components/GitHubCloudView";
 import { HeaderBar } from "./components/HeaderBar";
 import { KpiStrip } from "./components/KpiStrip";
 import { ProjectDrawer } from "./components/ProjectDrawer";
@@ -14,7 +16,7 @@ import { SpaceOptimizerView } from "./components/SpaceOptimizerView";
 import { TooltipProvider } from "./components/ui/primitives";
 import { useDashboardData } from "./hooks/useDashboardData";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
-import { AppView, daysSince, DrawerTab, FilterPreset, formatBytes } from "./lib/utils";
+import { AppView, daysSince, DrawerTab, FilterPreset, formatBytes, normalizePath } from "./lib/utils";
 import { types } from "../wailsjs/go/models";
 
 function matchesPreset(p: types.Project, preset: FilterPreset): boolean {
@@ -65,6 +67,7 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [portsOpen, setPortsOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const projects = data.snapshot?.projects || [];
@@ -140,8 +143,42 @@ export function App() {
     [data.fetchSingle]
   );
 
+  const density: "comfortable" | "compact" =
+    data.config?.density === "compact" ? "compact" : "comfortable";
+  const sortBy = data.config?.sortBy || "totalBytes";
+  const sortDesc = data.config?.sortDesc ?? true;
+
+  const handleToggleDensity = useCallback(() => {
+    if (!data.config) return;
+    const nextDensity = density === "compact" ? "comfortable" : "compact";
+    data.saveConfig(
+      types.AppConfig.createFrom({ ...data.config, density: nextDensity }),
+      false
+    );
+  }, [data.config, data.saveConfig, density]);
+
+  const handleSortChange = useCallback(
+    (id: string, desc: boolean) => {
+      if (!data.config) return;
+      data.saveConfig(
+        types.AppConfig.createFrom({ ...data.config, sortBy: id, sortDesc: desc }),
+        false
+      );
+    },
+    [data.config, data.saveConfig]
+  );
+
+  const runningList = useMemo(
+    () => Object.values(data.runningProcs),
+    [data.runningProcs]
+  );
+  const activeRunningCount = useMemo(
+    () => runningList.filter((r) => r.status === "running").length,
+    [runningList]
+  );
+
   useKeyboardShortcuts({
-    disabled: paletteOpen || shortcutsOpen || settingsOpen,
+    disabled: paletteOpen || shortcutsOpen || settingsOpen || portsOpen,
     drawerOpen: Boolean(drawerProject),
     onOpenCommandPalette: () => setPaletteOpen((v) => !v),
     onOpenShortcuts: () => setShortcutsOpen((v) => !v),
@@ -157,11 +194,13 @@ export function App() {
       if (idx === 2) setActiveView("disk");
       if (idx === 3) setActiveView("optimizer");
       if (idx === 4) setActiveView("activity");
+      if (idx === 5) setActiveView("github");
     },
     onEscape: () => {
       if (paletteOpen) setPaletteOpen(false);
       else if (shortcutsOpen) setShortcutsOpen(false);
       else if (settingsOpen) setSettingsOpen(false);
+      else if (portsOpen) setPortsOpen(false);
       else if (drawerProject) setDrawerProjectPath(null);
       else if (search) setSearch("");
     },
@@ -223,6 +262,8 @@ export function App() {
           scanActive={data.scanProgress.active}
           onOpenShortcuts={() => setShortcutsOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenPorts={() => setPortsOpen(true)}
+          runningCount={activeRunningCount}
           theme={data.config?.theme || "dark"}
           onToggleTheme={data.toggleTheme}
         />
@@ -250,12 +291,14 @@ export function App() {
                     onFilterChange={setActiveFilter}
                     githubUsername={data.config?.githubUsername || "rubikon02"}
                     counts={filterCounts}
+                    density={density}
+                    onToggleDensity={handleToggleDensity}
                   />
                 </div>
                 {data.snapshot && (
                   <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
                     {data.snapshot.fromCache
-                      ? "Cached · refreshing..."
+                      ? "Cached"
                       : `Scanned ${formatBytes(data.snapshot.totalBytes)} in ${(
                           (data.snapshot.scanDurationMs || 0) / 1000
                         ).toFixed(2)}s`}
@@ -268,6 +311,10 @@ export function App() {
                 looseFiles={looseFiles}
                 detectedIDEs={data.detectedIDEs}
                 selectedPath={selectedProject?.path || null}
+                density={density}
+                sortBy={sortBy}
+                sortDesc={sortDesc}
+                onSortChange={handleSortChange}
                 onSelectPath={setSelectedPath}
                 onOpenDrawer={openDrawer}
                 onOpenTool={data.openTool}
@@ -282,6 +329,7 @@ export function App() {
           {activeView === "disk" && (
             <DiskOverviewView
               snapshot={data.snapshot}
+              config={data.config}
               onOpenDrawer={openDrawer}
               onOpenFolder={data.openFolderPath}
               onCleanPaths={data.cleanProjectPaths}
@@ -300,6 +348,17 @@ export function App() {
           {activeView === "activity" && (
             <ActivityView projects={projects} onOpenDrawer={openDrawer} />
           )}
+
+          {activeView === "github" && (
+            <GitHubCloudView
+              config={data.config}
+              localProjects={projects}
+              onCloneRepo={data.cloneRepository}
+              onRemoveArchived={data.removeArchived}
+              onOpenURL={data.openRemoteURL}
+              onOpenDrawer={openDrawer}
+            />
+          )}
         </main>
 
         <BackgroundTasksBar
@@ -312,19 +371,28 @@ export function App() {
 
         <ProjectDrawer
           project={drawerProject}
+          allProjects={projects}
           open={Boolean(drawerProject)}
           activeTab={drawerTab}
           onTabChange={setDrawerTab}
+          onSelectRelatedProject={(rp) => openDrawer(rp, "overview")}
           onClose={() => setDrawerProjectPath(null)}
           detectedIDEs={data.detectedIDEs}
+          runningProc={drawerProject ? data.runningProcs[normalizePath(drawerProject.path)] || null : null}
           onOpenTool={data.openTool}
           onOpenFolder={data.openFolderPath}
           onOpenURL={data.openRemoteURL}
           onFetchRepo={data.fetchSingle}
+          onPullSafe={data.pullSafe}
           onPushOnly={data.pushOnly}
           onQuickCommitPush={data.quickCommitPush}
           onInitGit={data.initGitRepo}
           onPublishGitHub={data.publishRepoToGitHub}
+          onApplyStash={data.applyStash}
+          onDropStash={data.dropStash}
+          onDeleteBranch={data.deleteLocalBranch}
+          onStartScript={data.startScript}
+          onStopScript={data.stopScript}
           onCleanPaths={data.cleanProjectPaths}
           onDeleteProject={data.deleteWholeProject}
           onSaveMeta={data.saveMeta}
@@ -358,6 +426,14 @@ export function App() {
           config={data.config}
           detectedIDEs={data.detectedIDEs}
           onSaveConfig={data.saveConfig}
+        />
+
+        <ActivePortsModal
+          open={portsOpen}
+          onOpenChange={setPortsOpen}
+          runningProcs={runningList}
+          onStopScript={data.stopScript}
+          onOpenURL={data.openRemoteURL}
         />
       </div>
     </TooltipProvider>

@@ -3,27 +3,42 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
 import {
   AlertTriangle,
+  Archive,
   CheckCircle2,
+  Download,
   ExternalLink,
+  Eye,
   EyeOff,
+  FileCode2,
   FolderGit2,
   FolderOpen,
   GitBranch,
-  HardDrive,
+  HeartPulse,
   Lock,
+  Play,
   RefreshCw,
   Send,
   ShieldAlert,
   Sparkles,
+  Square,
   Terminal,
   Trash2,
   UploadCloud,
   X,
 } from "lucide-react";
 import {
+  DetectProjectScripts,
+  ExportEnvBackup,
   GetProjectArtifacts,
   GetProjectDiskTree,
+  GetStashDiff,
   GetWorkingChanges,
+  GetWorkingDiff,
+  InspectEnvFiles,
+  InspectProjectHealth,
+  ListMergedBranches,
+  ListStashes,
+  PickDirectoryDialog,
 } from "../../wailsjs/go/main/App";
 import { types } from "../../wailsjs/go/models";
 import {
@@ -39,19 +54,28 @@ import { Badge, Button, Checkbox, Input, Switch } from "./ui/primitives";
 
 interface ProjectDrawerProps {
   project: types.Project | null;
+  allProjects: types.Project[];
   open: boolean;
   activeTab: DrawerTab;
   onTabChange: (t: DrawerTab) => void;
+  onSelectRelatedProject: (p: types.Project) => void;
   onClose: () => void;
   detectedIDEs: types.DetectedIDE[];
+  runningProc: types.RunningProcessInfo | null;
   onOpenTool: (projectPath: string, toolID: string) => void;
   onOpenFolder: (path: string) => void;
   onOpenURL: (url: string) => void;
   onFetchRepo: (projectPath: string) => Promise<types.GitInfo>;
+  onPullSafe: (projectPath: string) => Promise<types.GitInfo>;
   onPushOnly: (projectPath: string) => Promise<types.GitInfo>;
   onQuickCommitPush: (projectPath: string, msg: string, stageAll: boolean) => Promise<types.GitInfo>;
   onInitGit: (projectPath: string) => Promise<types.GitInfo>;
   onPublishGitHub: (projectPath: string, name: string, isPrivate: boolean) => Promise<types.GitInfo>;
+  onApplyStash: (projectPath: string, ref: string, pop: boolean) => Promise<types.GitInfo>;
+  onDropStash: (projectPath: string, ref: string) => Promise<types.GitInfo>;
+  onDeleteBranch: (projectPath: string, branch: string) => Promise<types.GitInfo>;
+  onStartScript: (projectPath: string, scriptID: string) => Promise<types.RunningProcessInfo>;
+  onStopScript: (projectPath: string) => Promise<void>;
   onCleanPaths: (projectPath: string, paths: string[], useRecycleBin: boolean) => Promise<number>;
   onDeleteProject: (projectPath: string, useRecycleBin: boolean) => Promise<void>;
   onSaveMeta: (projectPath: string, note: string, tags: string[]) => Promise<void>;
@@ -61,19 +85,28 @@ interface ProjectDrawerProps {
 
 export function ProjectDrawer({
   project,
+  allProjects,
   open,
   activeTab,
   onTabChange,
+  onSelectRelatedProject,
   onClose,
   detectedIDEs,
+  runningProc,
   onOpenTool,
   onOpenFolder,
   onOpenURL,
   onFetchRepo,
+  onPullSafe,
   onPushOnly,
   onQuickCommitPush,
   onInitGit,
   onPublishGitHub,
+  onApplyStash,
+  onDropStash,
+  onDeleteBranch,
+  onStartScript,
+  onStopScript,
   onCleanPaths,
   onDeleteProject,
   onSaveMeta,
@@ -88,16 +121,37 @@ export function ProjectDrawer({
   const [selectedCleanPaths, setSelectedCleanPaths] = useState<Record<string, boolean>>({});
   const [cleanRecycle, setCleanRecycle] = useState(false);
 
+  const [health, setHealth] = useState<types.ProjectHealth | null>(null);
+
+  // Git tab states
   const [workingChanges, setWorkingChanges] = useState<types.WorkingChange[]>([]);
+  const [selectedDiffFile, setSelectedDiffFile] = useState<string | null>(null);
+  const [workingDiffText, setWorkingDiffText] = useState("");
+  const [stashes, setStashes] = useState<types.StashEntry[]>([]);
+  const [selectedStashRef, setSelectedStashRef] = useState<string | null>(null);
+  const [stashDiffText, setStashDiffText] = useState("");
+  const [mergedBranches, setMergedBranches] = useState<string[]>([]);
   const [commitMsg, setCommitMsg] = useState("chore: backup local changes");
   const [gitBusy, setGitBusy] = useState(false);
   const [gitError, setGitError] = useState("");
   const [publishName, setPublishName] = useState("");
   const [publishPrivate, setPublishPrivate] = useState(true);
 
+  // Run tab states
+  const [scripts, setScripts] = useState<types.RunnableScript[]>([]);
+  const [runError, setRunError] = useState("");
+
+  // Env tab states
+  const [envFiles, setEnvFiles] = useState<types.EnvFileSummary[]>([]);
+  const [loadingEnv, setLoadingEnv] = useState(false);
+  const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
+  const [envStatusMsg, setEnvStatusMsg] = useState("");
+
+  // Overview meta
   const [noteInput, setNoteInput] = useState("");
   const [tagsInput, setTagsInput] = useState("");
 
+  // Delete tab
   const [deleteRecycle, setDeleteRecycle] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -109,13 +163,40 @@ export function ProjectDrawer({
     setPublishName(project.name);
     setDeleteConfirmText("");
     setGitError("");
+    setRunError("");
+    setEnvStatusMsg("");
     setDiskTree(null);
     setArtifactsData(null);
+    setHealth(null);
     setWorkingChanges([]);
+    setSelectedDiffFile(null);
+    setWorkingDiffText("");
+    setStashes([]);
+    setSelectedStashRef(null);
+    setStashDiffText("");
+    setMergedBranches([]);
+    setScripts([]);
+    setEnvFiles([]);
+    setRevealedKeys({});
   }, [project?.path, open]);
+
+  const refreshGitTabData = (projPath: string) => {
+    GetWorkingChanges(projPath)
+      .then((res) => setWorkingChanges(Array.isArray(res) ? res : []))
+      .catch(() => setWorkingChanges([]));
+    ListStashes(projPath)
+      .then((res) => setStashes(Array.isArray(res) ? res : []))
+      .catch(() => setStashes([]));
+    ListMergedBranches(projPath)
+      .then((res) => setMergedBranches(Array.isArray(res) ? res : []))
+      .catch(() => setMergedBranches([]));
+  };
 
   useEffect(() => {
     if (!project || !open) return;
+    if (activeTab === "overview" && !health) {
+      InspectProjectHealth(project.path).then(setHealth).catch(() => {});
+    }
     if (activeTab === "disk" && !diskTree) {
       setLoadingDisk(true);
       GetProjectDiskTree(project.path, 5)
@@ -139,9 +220,19 @@ export function ProjectDrawer({
         .finally(() => setLoadingArtifacts(false));
     }
     if (activeTab === "git" && project.git?.hasGit) {
-      GetWorkingChanges(project.path)
-        .then((res) => setWorkingChanges(Array.isArray(res) ? res : []))
-        .catch(() => setWorkingChanges([]));
+      refreshGitTabData(project.path);
+    }
+    if (activeTab === "run") {
+      DetectProjectScripts(project.path)
+        .then((res) => setScripts(Array.isArray(res) ? res : []))
+        .catch(() => setScripts([]));
+    }
+    if (activeTab === "env") {
+      setLoadingEnv(true);
+      InspectEnvFiles(project.path)
+        .then((res) => setEnvFiles(Array.isArray(res) ? res : []))
+        .catch(() => setEnvFiles([]))
+        .finally(() => setLoadingEnv(false));
     }
   }, [activeTab, project?.path, open]);
 
@@ -166,14 +257,59 @@ export function ProjectDrawer({
     try {
       await fn();
       if (project.git?.hasGit) {
-        GetWorkingChanges(project.path)
-          .then((res) => setWorkingChanges(Array.isArray(res) ? res : []))
-          .catch(() => {});
+        refreshGitTabData(project.path);
       }
     } catch (err) {
       setGitError(String(err));
     } finally {
       setGitBusy(false);
+    }
+  };
+
+  const relatedProjects = (project.relatedProjectPaths || [])
+    .map((rp) => allProjects.find((ap) => ap.path.toLowerCase() === rp.toLowerCase()))
+    .filter((x): x is types.Project => Boolean(x));
+
+  const handleToggleFileDiff = async (relPath: string) => {
+    if (selectedDiffFile === relPath) {
+      setSelectedDiffFile(null);
+      setWorkingDiffText("");
+      return;
+    }
+    setSelectedDiffFile(relPath);
+    setWorkingDiffText("Loading diff...");
+    try {
+      const txt = await GetWorkingDiff(project.path, relPath);
+      setWorkingDiffText(txt || "(No diff available)");
+    } catch (err) {
+      setWorkingDiffText(String(err));
+    }
+  };
+
+  const handleToggleStashDiff = async (ref: string) => {
+    if (selectedStashRef === ref) {
+      setSelectedStashRef(null);
+      setStashDiffText("");
+      return;
+    }
+    setSelectedStashRef(ref);
+    setStashDiffText("Loading stash diff...");
+    try {
+      const txt = await GetStashDiff(project.path, ref);
+      setStashDiffText(txt || "(Empty stash)");
+    } catch (err) {
+      setStashDiffText(String(err));
+    }
+  };
+
+  const handleExportEnv = async () => {
+    try {
+      const dest = await PickDirectoryDialog();
+      if (!dest) return;
+      const msg = await ExportEnvBackup(project.path, dest);
+      setEnvStatusMsg(msg);
+    } catch (err) {
+      setEnvStatusMsg(`Export failed: ${String(err)}`);
     }
   };
 
@@ -191,6 +327,11 @@ export function ProjectDrawer({
                 </Dialog.Title>
                 {project.isSelf && <Badge tone="sky">This App (Protected)</Badge>}
                 {project.unityVersion && <Badge tone="violet">Unity {project.unityVersion}</Badge>}
+                {runningProc?.status === "running" && (
+                  <Badge tone="emerald">
+                    <Play className="h-2.5 w-2.5 fill-emerald-500" /> Running
+                  </Badge>
+                )}
               </div>
               <p className="text-[11px] text-[var(--text-muted)] font-mono truncate mt-0.5">
                 {project.path}
@@ -212,6 +353,8 @@ export function ProjectDrawer({
                 { id: "overview", label: "Overview" },
                 { id: "disk", label: "Disk & Subfolders" },
                 { id: "git", label: "Git & Activity" },
+                { id: "run", label: "Run" },
+                { id: "env", label: ".env" },
                 { id: "cleanup", label: "Cleanup" },
                 { id: "delete", label: "Safe Delete" },
               ].map((t) => (
@@ -232,7 +375,7 @@ export function ProjectDrawer({
 
             <div className="flex-1 overflow-y-auto p-5">
               {/* OVERVIEW */}
-              <Tabs.Content value="overview" className="space-y-5 outline-none">
+              <Tabs.Content value="overview" className="space-y-4 outline-none">
                 <div className="grid grid-cols-3 gap-3">
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                     <div className="text-[11px] text-[var(--text-muted)]">Disk Size</div>
@@ -270,6 +413,70 @@ export function ProjectDrawer({
                     </div>
                   </div>
                 </div>
+
+                {/* Environment Health (#12) */}
+                {health && (health.frameworks?.length > 0 || health.pythonVenvStatus !== "none" || health.warnings?.length > 0) && (
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+                        <HeartPulse className="h-3.5 w-3.5 text-emerald-500" /> Environment Health
+                      </h3>
+                      {health.packageManager && (
+                        <Badge tone="neutral">PM: {health.packageManager}</Badge>
+                      )}
+                    </div>
+                    {health.frameworks?.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {health.frameworks.map((fw) => (
+                          <Badge key={fw} tone="sky">{fw}</Badge>
+                        ))}
+                      </div>
+                    )}
+                    {health.pythonVenvStatus !== "none" && (
+                      <div className="flex items-center gap-2 text-xs">
+                        <Badge tone={health.pythonVenvStatus === "ok" ? "emerald" : "rose"}>
+                          venv: {health.pythonVenvStatus}
+                        </Badge>
+                        <span className="text-[var(--text-secondary)]">{health.pythonVenvDetail}</span>
+                      </div>
+                    )}
+                    {health.warnings?.length > 0 && (
+                      <div className="space-y-1">
+                        {health.warnings.map((w) => (
+                          <div key={w} className="flex items-center gap-1.5 text-xs text-amber-500">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            <span>{w}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Related Projects (#9) */}
+                {relatedProjects.length > 0 && (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 space-y-2">
+                    <div className="text-xs font-semibold text-amber-500 flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      Related / Similar Name Projects Found
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {relatedProjects.map((rp) => (
+                        <Button
+                          key={rp.path}
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onSelectRelatedProject(rp)}
+                        >
+                          <span>{rp.name}</span>
+                          <span className="text-[var(--text-muted)] tabular-nums">
+                            ({formatBytes(rp.totalBytes)})
+                          </span>
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Open in IDE / Tools */}
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
@@ -383,7 +590,7 @@ export function ProjectDrawer({
                 />
               </Tabs.Content>
 
-              {/* GIT & ACTIVITY */}
+              {/* GIT & ACTIVITY (#6 & #7) */}
               <Tabs.Content value="git" className="space-y-4 outline-none">
                 {gitError && (
                   <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-400">
@@ -416,12 +623,24 @@ export function ProjectDrawer({
                             <span>Branch: {g.currentBranch}</span>
                             {g.isDetachedHead && <Badge tone="amber">Detached HEAD</Badge>}
                             {g.stashCount > 0 && <Badge tone="amber">{g.stashCount} stash(es)</Badge>}
+                            {g.behindCount > 0 && <Badge tone="violet">↓{g.behindCount} behind</Badge>}
                           </div>
                           <div className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate max-w-lg">
                             {g.remoteUrl || "No remote configured"}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {g.hasRemote && g.behindCount > 0 && (
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              disabled={gitBusy}
+                              onClick={() => runGitAction(() => onPullSafe(project.path))}
+                              title="Conflict-free fast-forward pull (git pull --ff-only)"
+                            >
+                              <Download className="h-3.5 w-3.5" /> Pull Safe
+                            </Button>
+                          )}
                           {g.hasRemote && (
                             <Button
                               size="sm"
@@ -496,12 +715,12 @@ export function ProjectDrawer({
                       </div>
                     )}
 
-                    {/* Quick Push / Commit */}
+                    {/* Quick Push / Commit + Inline Diff (#7) */}
                     {g.hasRemote && (workingChanges.length > 0 || g.totalUnpushedCommits > 0) && (
                       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
                         <div className="flex items-center justify-between">
                           <h4 className="text-xs font-semibold">
-                            Quick Backup ({workingChanges.length} working change(s),{" "}
+                            Quick Backup ({workingChanges.length} change(s),{" "}
                             {g.totalUnpushedCommits} unpushed commit(s))
                           </h4>
                           {workingChanges.length === 0 && g.totalUnpushedCommits > 0 && (
@@ -518,21 +737,38 @@ export function ProjectDrawer({
 
                         {workingChanges.length > 0 && (
                           <>
-                            <div className="max-h-36 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 space-y-1 font-mono text-[11px]">
+                            <div className="text-[10px] text-[var(--text-muted)]">
+                              Click any file below to inspect its inline diff
+                            </div>
+                            <div className="max-h-40 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] divide-y divide-[var(--border-subtle)] font-mono text-[11px]">
                               {workingChanges.slice(0, 60).map((wc) => (
-                                <div key={wc.path} className="flex items-center gap-2 truncate">
+                                <button
+                                  key={wc.path}
+                                  onClick={() => handleToggleFileDiff(wc.path)}
+                                  className={cn(
+                                    "w-full text-left px-2.5 py-1.5 flex items-center gap-2 hover:bg-[var(--bg-elevated)] cursor-pointer",
+                                    selectedDiffFile === wc.path && "bg-sky-500/15"
+                                  )}
+                                >
                                   <span className="w-6 text-amber-500 font-semibold shrink-0">
                                     {wc.code}
                                   </span>
                                   <span className="truncate">{wc.path}</span>
-                                </div>
+                                </button>
                               ))}
                               {workingChanges.length > 60 && (
-                                <div className="text-[var(--text-muted)]">
+                                <div className="px-2.5 py-1 text-[var(--text-muted)]">
                                   +{workingChanges.length - 60} more files
                                 </div>
                               )}
                             </div>
+
+                            {selectedDiffFile && (
+                              <div className="rounded-lg border border-[var(--border-strong)] bg-zinc-950 text-zinc-200 p-3 font-mono text-[11px] max-h-56 overflow-auto whitespace-pre-wrap">
+                                {workingDiffText}
+                              </div>
+                            )}
+
                             <div className="flex gap-2">
                               <Input
                                 value={commitMsg}
@@ -553,6 +789,106 @@ export function ProjectDrawer({
                             </div>
                           </>
                         )}
+                      </div>
+                    )}
+
+                    {/* Stashes Manager (#6) */}
+                    {stashes.length > 0 && (
+                      <div className="rounded-xl border border-amber-500/30 bg-[var(--bg-surface)] overflow-hidden">
+                        <div className="px-3.5 py-2 border-b border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-2">
+                          <Archive className="h-3.5 w-3.5 text-amber-500" />
+                          <span>Stashes ({stashes.length})</span>
+                        </div>
+                        <div className="divide-y divide-[var(--border-subtle)]">
+                          {stashes.map((st) => (
+                            <div key={st.ref} className="p-3 space-y-2 text-xs">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <Badge tone="amber">{st.ref}</Badge>
+                                    {st.branch && <Badge tone="neutral">{st.branch}</Badge>}
+                                    <span className="font-medium truncate">{st.message}</span>
+                                  </div>
+                                  <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
+                                    {formatRelativeTime(st.date)}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => handleToggleStashDiff(st.ref)}
+                                  >
+                                    {selectedStashRef === st.ref ? "Hide Diff" : "View Diff"}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    disabled={gitBusy}
+                                    onClick={() =>
+                                      runGitAction(() => onApplyStash(project.path, st.ref, false))
+                                    }
+                                  >
+                                    Apply
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    disabled={gitBusy}
+                                    onClick={() =>
+                                      runGitAction(() => onApplyStash(project.path, st.ref, true))
+                                    }
+                                  >
+                                    Pop
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="danger"
+                                    disabled={gitBusy}
+                                    onClick={() =>
+                                      runGitAction(() => onDropStash(project.path, st.ref))
+                                    }
+                                  >
+                                    Drop
+                                  </Button>
+                                </div>
+                              </div>
+                              {selectedStashRef === st.ref && (
+                                <pre className="rounded-lg bg-zinc-950 text-zinc-200 p-2.5 font-mono text-[10px] max-h-48 overflow-auto whitespace-pre-wrap">
+                                  {stashDiffText}
+                                </pre>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Merged Local Branches Cleanup (#6) */}
+                    {mergedBranches.length > 0 && (
+                      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-2 text-xs">
+                        <div className="font-semibold">
+                          Merged Local Branches Safe to Delete ({mergedBranches.length})
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {mergedBranches.map((br) => (
+                            <div
+                              key={br}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1"
+                            >
+                              <span className="font-mono">{br}</span>
+                              <button
+                                disabled={gitBusy}
+                                onClick={() =>
+                                  runGitAction(() => onDeleteBranch(project.path, br))
+                                }
+                                className="text-rose-500 hover:text-rose-400 cursor-pointer"
+                                title={`Delete merged branch ${br}`}
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
 
@@ -589,6 +925,193 @@ export function ProjectDrawer({
                       </div>
                     </div>
                   </>
+                )}
+              </Tabs.Content>
+
+              {/* RUN TAB (#10) */}
+              <Tabs.Content value="run" className="space-y-4 outline-none">
+                {runError && (
+                  <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-400">
+                    {runError}
+                  </div>
+                )}
+
+                {runningProc && (
+                  <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 space-y-3">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center gap-2 text-xs">
+                        <Badge
+                          tone={
+                            runningProc.status === "running"
+                              ? "emerald"
+                              : runningProc.status === "error"
+                              ? "rose"
+                              : "neutral"
+                          }
+                        >
+                          {runningProc.status}
+                        </Badge>
+                        <span className="font-semibold">{runningProc.scriptName}</span>
+                        <span className="text-[11px] text-[var(--text-muted)] font-mono">
+                          PID {runningProc.pid}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {runningProc.detectedUrl && (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => onOpenURL(runningProc.detectedUrl!)}
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Open {runningProc.detectedUrl}
+                          </Button>
+                        )}
+                        {runningProc.status === "running" && (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => onStopScript(project.path)}
+                          >
+                            <Square className="h-3.5 w-3.5" /> Stop
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    <pre className="rounded-lg bg-zinc-950 text-zinc-200 p-3 font-mono text-[11px] max-h-64 overflow-auto whitespace-pre-wrap">
+                      {(runningProc.recentLines || []).join("\n") || "Waiting for output..."}
+                    </pre>
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] text-xs font-semibold">
+                    Detected Scripts ({scripts.length})
+                  </div>
+                  {scripts.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-[var(--text-muted)]">
+                      No runnable scripts found (package.json, docker-compose.yml, wails.json, go.mod).
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[var(--border-subtle)]">
+                      {scripts.map((sc) => (
+                        <div
+                          key={sc.id}
+                          className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold">{sc.name}</span>
+                              <Badge tone="neutral">{sc.source}</Badge>
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)] font-mono truncate">
+                              {sc.command}
+                            </div>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => {
+                              setRunError("");
+                              onStartScript(project.path, sc.id).catch((err) =>
+                                setRunError(String(err))
+                              );
+                            }}
+                          >
+                            <Play className="h-3 w-3" /> Run
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </Tabs.Content>
+
+              {/* ENV TAB (#11) */}
+              <Tabs.Content value="env" className="space-y-4 outline-none">
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs">
+                    <div className="font-semibold flex items-center gap-1.5">
+                      <FileCode2 className="h-4 w-4 text-sky-500" />
+                      Environment Files (.env*)
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      Values stay masked until revealed · Export a backup before deleting projects
+                    </div>
+                  </div>
+                  <Button size="sm" variant="primary" disabled={envFiles.length === 0} onClick={handleExportEnv}>
+                    <Download className="h-3.5 w-3.5" /> Export .env Backup
+                  </Button>
+                </div>
+
+                {envStatusMsg && (
+                  <div className="rounded-lg border border-sky-500/35 bg-sky-500/10 p-3 text-xs text-sky-400">
+                    {envStatusMsg}
+                  </div>
+                )}
+
+                {loadingEnv ? (
+                  <div className="p-8 text-center text-xs text-[var(--text-muted)]">
+                    Scanning .env* files...
+                  </div>
+                ) : envFiles.length === 0 ? (
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center text-xs text-[var(--text-muted)]">
+                    No .env files found in this project.
+                  </div>
+                ) : (
+                  envFiles.map((ef) => (
+                    <div
+                      key={ef.fullPath}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden text-xs"
+                    >
+                      <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between flex-wrap gap-2">
+                        <span className="font-mono font-semibold">{ef.relPath}</span>
+                        <div className="flex items-center gap-1.5">
+                          <Badge tone="neutral">{ef.vars?.length || 0} keys</Badge>
+                          {ef.missingFromExample?.length > 0 && (
+                            <Badge tone="rose">
+                              Missing vs example: {ef.missingFromExample.join(", ")}
+                            </Badge>
+                          )}
+                          {ef.extraNotInExample?.length > 0 && (
+                            <Badge tone="amber">
+                              Extra: {ef.extraNotInExample.join(", ")}
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                      <div className="divide-y divide-[var(--border-subtle)] max-h-60 overflow-y-auto">
+                        {(ef.vars || []).map((v) => {
+                          const rKey = `${ef.fullPath}:${v.key}:${v.line}`;
+                          const shown = Boolean(revealedKeys[rKey]);
+                          return (
+                            <div
+                              key={rKey}
+                              className="px-4 py-1.5 flex items-center justify-between gap-3 font-mono text-[11px]"
+                            >
+                              <span className="font-semibold text-sky-500 shrink-0">{v.key}</span>
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="truncate text-[var(--text-secondary)]">
+                                  {shown ? v.value : "••••••••••••"}
+                                </span>
+                                <button
+                                  onClick={() =>
+                                    setRevealedKeys((prev) => ({ ...prev, [rKey]: !prev[rKey] }))
+                                  }
+                                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                                  title={shown ? "Hide" : "Reveal"}
+                                >
+                                  {shown ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))
                 )}
               </Tabs.Content>
 
@@ -703,7 +1226,7 @@ export function ProjectDrawer({
                           </div>
                           <div className="text-[var(--text-muted)]">
                             {isFullyBackedUp
-                              ? "Repository is backed up on origin."
+                              ? "Repository is backed up on origin (saved to GitHub view for 1-click clone back)."
                               : "WARNING: Unpushed or unversioned work will be lost!"}
                           </div>
                         </div>

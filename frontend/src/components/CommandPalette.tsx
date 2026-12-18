@@ -4,6 +4,7 @@ import { Command } from "cmdk";
 import {
   Activity,
   ArrowLeft,
+  Cloud,
   DownloadCloud,
   ExternalLink,
   FolderOpen,
@@ -226,6 +227,12 @@ export function CommandPalette({
                       icon={<Activity className="h-3.5 w-3.5 text-emerald-500" />}
                       label="View: Activity Heatmap"
                       shortcut="4"
+                    />
+                    <CommandItem
+                      onSelect={() => closeAndRun(() => onSwitchView("github"))}
+                      icon={<Cloud className="h-3.5 w-3.5 text-sky-500" />}
+                      label="View: GitHub Cloud & Clone"
+                      shortcut="5"
                     />
                     <CommandItem
                       onSelect={() => closeAndRun(onToggleTheme)}

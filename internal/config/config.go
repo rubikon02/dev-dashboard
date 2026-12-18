@@ -30,6 +30,11 @@ func DefaultConfig() types.AppConfig {
 		CustomIDEPaths:    map[string]string{},
 		Theme:             "dark",
 		AutoScanOnStartup: true,
+		Density:           "comfortable",
+		SortBy:            "totalBytes",
+		SortDesc:          true,
+		ArchivedProjects:  []types.ArchivedProject{},
+		CleanupHistory:    []types.CleanupRecord{},
 	}
 }
 
@@ -99,6 +104,18 @@ func (s *Store) LoadConfig() (types.AppConfig, error) {
 	if cfg.Theme != "light" && cfg.Theme != "dark" {
 		cfg.Theme = "dark"
 	}
+	if cfg.Density != "compact" && cfg.Density != "comfortable" {
+		cfg.Density = "comfortable"
+	}
+	if strings.TrimSpace(cfg.SortBy) == "" {
+		cfg.SortBy = "totalBytes"
+	}
+	if cfg.ArchivedProjects == nil {
+		cfg.ArchivedProjects = []types.ArchivedProject{}
+	}
+	if cfg.CleanupHistory == nil {
+		cfg.CleanupHistory = []types.CleanupRecord{}
+	}
 	return cfg, nil
 }
 
@@ -112,6 +129,12 @@ func (s *Store) SaveConfig(cfg types.AppConfig) error {
 	}
 	if cfg.CustomIDEPaths == nil {
 		cfg.CustomIDEPaths = map[string]string{}
+	}
+	if cfg.ArchivedProjects == nil {
+		cfg.ArchivedProjects = []types.ArchivedProject{}
+	}
+	if cfg.CleanupHistory == nil {
+		cfg.CleanupHistory = []types.CleanupRecord{}
 	}
 	return writeJSONAtomic(s.configPath(), cfg)
 }

@@ -19,6 +19,7 @@ export namespace types {
 	export class ActivityDay {
 	    date: string;
 	    count: number;
+	    cloudOnlyCount: number;
 	    topProjects: ProjectDayCount[];
 	
 	    static createFrom(source: any = {}) {
@@ -29,6 +30,7 @@ export namespace types {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.date = source["date"];
 	        this.count = source["count"];
+	        this.cloudOnlyCount = source["cloudOnlyCount"];
 	        this.topProjects = this.convertValues(source["topProjects"], ProjectDayCount);
 	    }
 	
@@ -101,12 +103,14 @@ export namespace types {
 	export class ActivityReport {
 	    days: number;
 	    onlyMine: boolean;
+	    cloudMerged: boolean;
 	    userIdentity: string;
 	    totalCommits: number;
 	    activeDays: number;
 	    currentStreak: number;
 	    longestStreak: number;
 	    weekdayCounts: number[];
+	    hourCounts: number[];
 	    daily: ActivityDay[];
 	    topProjects: ProjectActivitySummary[];
 	    recentCommits: RecentCommitEntry[];
@@ -119,12 +123,14 @@ export namespace types {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.days = source["days"];
 	        this.onlyMine = source["onlyMine"];
+	        this.cloudMerged = source["cloudMerged"];
 	        this.userIdentity = source["userIdentity"];
 	        this.totalCommits = source["totalCommits"];
 	        this.activeDays = source["activeDays"];
 	        this.currentStreak = source["currentStreak"];
 	        this.longestStreak = source["longestStreak"];
 	        this.weekdayCounts = source["weekdayCounts"];
+	        this.hourCounts = source["hourCounts"];
 	        this.daily = this.convertValues(source["daily"], ActivityDay);
 	        this.topProjects = this.convertValues(source["topProjects"], ProjectActivitySummary);
 	        this.recentCommits = this.convertValues(source["recentCommits"], RecentCommitEntry);
@@ -148,6 +154,46 @@ export namespace types {
 		    return a;
 		}
 	}
+	export class CleanupRecord {
+	    timestamp: string;
+	    projectName: string;
+	    label: string;
+	    bytesFreed: number;
+	    filesDeleted: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CleanupRecord(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.timestamp = source["timestamp"];
+	        this.projectName = source["projectName"];
+	        this.label = source["label"];
+	        this.bytesFreed = source["bytesFreed"];
+	        this.filesDeleted = source["filesDeleted"];
+	    }
+	}
+	export class ArchivedProject {
+	    name: string;
+	    remoteUrl: string;
+	    webUrl: string;
+	    deletedAt: string;
+	    lastSizeBytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ArchivedProject(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.remoteUrl = source["remoteUrl"];
+	        this.webUrl = source["webUrl"];
+	        this.deletedAt = source["deletedAt"];
+	        this.lastSizeBytes = source["lastSizeBytes"];
+	    }
+	}
 	export class AppConfig {
 	    rootDirs: string[];
 	    githubUsername: string;
@@ -159,6 +205,11 @@ export namespace types {
 	    customIdePaths: Record<string, string>;
 	    theme: string;
 	    autoScanOnStartup: boolean;
+	    density: string;
+	    sortBy: string;
+	    sortDesc: boolean;
+	    archivedProjects: ArchivedProject[];
+	    cleanupHistory: CleanupRecord[];
 	
 	    static createFrom(source: any = {}) {
 	        return new AppConfig(source);
@@ -176,8 +227,32 @@ export namespace types {
 	        this.customIdePaths = source["customIdePaths"];
 	        this.theme = source["theme"];
 	        this.autoScanOnStartup = source["autoScanOnStartup"];
+	        this.density = source["density"];
+	        this.sortBy = source["sortBy"];
+	        this.sortDesc = source["sortDesc"];
+	        this.archivedProjects = this.convertValues(source["archivedProjects"], ArchivedProject);
+	        this.cleanupHistory = this.convertValues(source["cleanupHistory"], CleanupRecord);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
+	
 	export class ArtifactEntry {
 	    name: string;
 	    path: string;
@@ -257,6 +332,7 @@ export namespace types {
 	        this.lastAuthor = source["lastAuthor"];
 	    }
 	}
+	
 	export class LooseFile {
 	    name: string;
 	    path: string;
@@ -468,6 +544,7 @@ export namespace types {
 	    reclaimableBytes: number;
 	    git: GitInfo;
 	    duplicateRemotePaths?: string[];
+	    relatedProjectPaths?: string[];
 	    recommendedIde: string;
 	    diskTree?: DirNode;
 	
@@ -501,6 +578,7 @@ export namespace types {
 	        this.reclaimableBytes = source["reclaimableBytes"];
 	        this.git = this.convertValues(source["git"], GitInfo);
 	        this.duplicateRemotePaths = source["duplicateRemotePaths"];
+	        this.relatedProjectPaths = source["relatedProjectPaths"];
 	        this.recommendedIde = source["recommendedIde"];
 	        this.diskTree = this.convertValues(source["diskTree"], DirNode);
 	    }
@@ -593,6 +671,93 @@ export namespace types {
 	    }
 	}
 	
+	export class EnvVarEntry {
+	    key: string;
+	    value: string;
+	    line: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new EnvVarEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.value = source["value"];
+	        this.line = source["line"];
+	    }
+	}
+	export class EnvFileSummary {
+	    relPath: string;
+	    fullPath: string;
+	    vars: EnvVarEntry[];
+	    missingFromExample: string[];
+	    extraNotInExample: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new EnvFileSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.relPath = source["relPath"];
+	        this.fullPath = source["fullPath"];
+	        this.vars = this.convertValues(source["vars"], EnvVarEntry);
+	        this.missingFromExample = source["missingFromExample"];
+	        this.extraNotInExample = source["extraNotInExample"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class GitHubRepo {
+	    name: string;
+	    fullName: string;
+	    description: string;
+	    url: string;
+	    sshUrl: string;
+	    isPrivate: boolean;
+	    isArchived: boolean;
+	    pushedAt: string;
+	    diskUsageKb: number;
+	    primaryLanguage: string;
+	    clonedLocalPath?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitHubRepo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.fullName = source["fullName"];
+	        this.description = source["description"];
+	        this.url = source["url"];
+	        this.sshUrl = source["sshUrl"];
+	        this.isPrivate = source["isPrivate"];
+	        this.isArchived = source["isArchived"];
+	        this.pushedAt = source["pushedAt"];
+	        this.diskUsageKb = source["diskUsageKb"];
+	        this.primaryLanguage = source["primaryLanguage"];
+	        this.clonedLocalPath = source["clonedLocalPath"];
+	    }
+	}
 	
 	export class InitialState {
 	    config: AppConfig;
@@ -629,6 +794,73 @@ export namespace types {
 		    }
 		    return a;
 		}
+	}
+	export class LargeFileEntry {
+	    name: string;
+	    path: string;
+	    projectName: string;
+	    projectPath: string;
+	    bytes: number;
+	    // Go type: time
+	    modTime: any;
+	    inGitRepo: boolean;
+	    isGitTracked: boolean;
+	    suggestLfs: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new LargeFileEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.projectName = source["projectName"];
+	        this.projectPath = source["projectPath"];
+	        this.bytes = source["bytes"];
+	        this.modTime = this.convertValues(source["modTime"], null);
+	        this.inGitRepo = source["inGitRepo"];
+	        this.isGitTracked = source["isGitTracked"];
+	        this.suggestLfs = source["suggestLfs"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ListeningPort {
+	    port: number;
+	    address: string;
+	    pid: number;
+	    processName: string;
+	    url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ListeningPort(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.port = source["port"];
+	        this.address = source["address"];
+	        this.pid = source["pid"];
+	        this.processName = source["processName"];
+	        this.url = source["url"];
+	    }
 	}
 	
 	
@@ -670,7 +902,101 @@ export namespace types {
 		}
 	}
 	
+	export class ProjectHealth {
+	    packageManager?: string;
+	    frameworks: string[];
+	    details: Record<string, string>;
+	    pythonVenvStatus: string;
+	    pythonVenvDetail?: string;
+	    unityEditorInstalled: boolean;
+	    warnings: string[];
 	
+	    static createFrom(source: any = {}) {
+	        return new ProjectHealth(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.packageManager = source["packageManager"];
+	        this.frameworks = source["frameworks"];
+	        this.details = source["details"];
+	        this.pythonVenvStatus = source["pythonVenvStatus"];
+	        this.pythonVenvDetail = source["pythonVenvDetail"];
+	        this.unityEditorInstalled = source["unityEditorInstalled"];
+	        this.warnings = source["warnings"];
+	    }
+	}
+	
+	export class RunnableScript {
+	    id: string;
+	    name: string;
+	    command: string;
+	    source: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RunnableScript(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.command = source["command"];
+	        this.source = source["source"];
+	    }
+	}
+	export class RunningProcessInfo {
+	    projectPath: string;
+	    projectName: string;
+	    scriptId: string;
+	    scriptName: string;
+	    command: string;
+	    pid: number;
+	    status: string;
+	    detectedUrl?: string;
+	    recentLines: string[];
+	    startedAt: string;
+	    exitError?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RunningProcessInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectPath = source["projectPath"];
+	        this.projectName = source["projectName"];
+	        this.scriptId = source["scriptId"];
+	        this.scriptName = source["scriptName"];
+	        this.command = source["command"];
+	        this.pid = source["pid"];
+	        this.status = source["status"];
+	        this.detectedUrl = source["detectedUrl"];
+	        this.recentLines = source["recentLines"];
+	        this.startedAt = source["startedAt"];
+	        this.exitError = source["exitError"];
+	    }
+	}
+	export class StashEntry {
+	    index: number;
+	    ref: string;
+	    branch: string;
+	    message: string;
+	    date: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StashEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.index = source["index"];
+	        this.ref = source["ref"];
+	        this.branch = source["branch"];
+	        this.message = source["message"];
+	        this.date = source["date"];
+	    }
+	}
 	export class WorkingChange {
 	    code: string;
 	    path: string;
