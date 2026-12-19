@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Archive,
   CheckCircle2,
+  Cpu,
   Download,
   ExternalLink,
   Eye,
@@ -29,6 +30,7 @@ import {
 import {
   DetectProjectScripts,
   ExportEnvBackup,
+  GetProjectAIUsage,
   GetProjectArtifacts,
   GetProjectDiskTree,
   GetStashDiff,
@@ -47,6 +49,8 @@ import {
   formatBytes,
   formatNumber,
   formatRelativeTime,
+  formatTokens,
+  formatUSD,
   ideDisplayName,
 } from "../lib/utils";
 import { DiskTreemap } from "./DiskTreemap";
@@ -81,6 +85,7 @@ interface ProjectDrawerProps {
   onSaveMeta: (projectPath: string, note: string, tags: string[]) => Promise<void>;
   onToggleHidden: (projectPath: string) => Promise<void>;
   onToggleContainer: (projectPath: string) => Promise<void>;
+  onOpenAIUsage: () => void;
 }
 
 export function ProjectDrawer({
@@ -112,6 +117,7 @@ export function ProjectDrawer({
   onSaveMeta,
   onToggleHidden,
   onToggleContainer,
+  onOpenAIUsage,
 }: ProjectDrawerProps) {
   const [diskTree, setDiskTree] = useState<types.DirNode | null>(null);
   const [loadingDisk, setLoadingDisk] = useState(false);
@@ -122,6 +128,7 @@ export function ProjectDrawer({
   const [cleanRecycle, setCleanRecycle] = useState(false);
 
   const [health, setHealth] = useState<types.ProjectHealth | null>(null);
+  const [aiUsage, setAiUsage] = useState<types.ProjectAIUsageSummary | null>(null);
 
   // Git tab states
   const [workingChanges, setWorkingChanges] = useState<types.WorkingChange[]>([]);
@@ -168,6 +175,7 @@ export function ProjectDrawer({
     setDiskTree(null);
     setArtifactsData(null);
     setHealth(null);
+    setAiUsage(null);
     setWorkingChanges([]);
     setSelectedDiffFile(null);
     setWorkingDiffText("");
@@ -194,21 +202,37 @@ export function ProjectDrawer({
 
   useEffect(() => {
     if (!project || !open) return;
-    if (activeTab === "overview" && !health) {
-      InspectProjectHealth(project.path).then(setHealth).catch(() => {});
+    let cancelled = false;
+    if (activeTab === "overview") {
+      InspectProjectHealth(project.path)
+        .then((res) => {
+          if (!cancelled) setHealth(res);
+        })
+        .catch(() => {});
+      GetProjectAIUsage(project.path)
+        .then((res) => {
+          if (!cancelled) setAiUsage(res);
+        })
+        .catch(() => {});
     }
-    if (activeTab === "disk" && !diskTree) {
+    if (activeTab === "disk" && (!diskTree || diskTree.path !== project.path)) {
       setLoadingDisk(true);
       GetProjectDiskTree(project.path, 5)
-        .then(setDiskTree)
-        .catch(() => setDiskTree(null))
-        .finally(() => setLoadingDisk(false));
+        .then((res) => {
+          if (!cancelled) setDiskTree(res);
+        })
+        .catch(() => {
+          if (!cancelled) setDiskTree(null);
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingDisk(false);
+        });
     }
-    if (activeTab === "cleanup" && !artifactsData) {
+    if (activeTab === "cleanup" && (!artifactsData || artifactsData.projectPath !== project.path)) {
       setLoadingArtifacts(true);
       GetProjectArtifacts(project.path)
         .then((res) => {
-          if (!res) return;
+          if (cancelled || !res) return;
           setArtifactsData(res);
           const initSel: Record<string, boolean> = {};
           for (const a of res.smartArtifacts || []) {
@@ -216,24 +240,41 @@ export function ProjectDrawer({
           }
           setSelectedCleanPaths(initSel);
         })
-        .catch(() => setArtifactsData(null))
-        .finally(() => setLoadingArtifacts(false));
+        .catch(() => {
+          if (!cancelled) setArtifactsData(null);
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingArtifacts(false);
+        });
     }
     if (activeTab === "git" && project.git?.hasGit) {
       refreshGitTabData(project.path);
     }
     if (activeTab === "run") {
       DetectProjectScripts(project.path)
-        .then((res) => setScripts(Array.isArray(res) ? res : []))
-        .catch(() => setScripts([]));
+        .then((res) => {
+          if (!cancelled) setScripts(Array.isArray(res) ? res : []);
+        })
+        .catch(() => {
+          if (!cancelled) setScripts([]);
+        });
     }
     if (activeTab === "env") {
       setLoadingEnv(true);
       InspectEnvFiles(project.path)
-        .then((res) => setEnvFiles(Array.isArray(res) ? res : []))
-        .catch(() => setEnvFiles([]))
-        .finally(() => setLoadingEnv(false));
+        .then((res) => {
+          if (!cancelled) setEnvFiles(Array.isArray(res) ? res : []);
+        })
+        .catch(() => {
+          if (!cancelled) setEnvFiles([]);
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingEnv(false);
+        });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [activeTab, project?.path, open]);
 
   if (!project) return null;
@@ -413,6 +454,54 @@ export function ProjectDrawer({
                     </div>
                   </div>
                 </div>
+
+                {/* AI Usage Card */}
+                {aiUsage && aiUsage.conversations > 0 && (
+                  <div className="rounded-xl border border-violet-500/25 bg-violet-500/5 p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-violet-400 flex items-center gap-1.5">
+                        <Cpu className="h-3.5 w-3.5" /> AI Token Usage
+                      </h3>
+                      <div className="flex items-center gap-2">
+                        {aiUsage.topModel && <Badge tone="violet">{aiUsage.topModel}</Badge>}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            onClose();
+                            onOpenAIUsage();
+                          }}
+                        >
+                          Full AI Analytics
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-4 gap-2 text-xs tabular-nums">
+                      <div>
+                        <div className="text-[10px] text-[var(--text-muted)]">Quota Weight</div>
+                        <div className="font-semibold">{formatUSD(aiUsage.estCostUsd)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-[var(--text-muted)]">Fresh In / Out</div>
+                        <div className="font-semibold">
+                          {formatTokens(aiUsage.inputTokens)} / {formatTokens(aiUsage.outputTokens)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-[var(--text-muted)]">Cache Read</div>
+                        <div className="font-semibold">
+                          {formatTokens(aiUsage.cacheReadTokens)} ({aiUsage.cacheHitPercent.toFixed(0)}%)
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-[var(--text-muted)]">Activity</div>
+                        <div className="font-semibold">
+                          {formatNumber(aiUsage.conversations)} chats · {formatNumber(aiUsage.turns)} turns
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Environment Health (#12) */}
                 {health && (health.frameworks?.length > 0 || health.pythonVenvStatus !== "none" || health.warnings?.length > 0) && (

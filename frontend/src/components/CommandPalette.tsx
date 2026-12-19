@@ -5,6 +5,7 @@ import {
   Activity,
   ArrowLeft,
   Cloud,
+  Cpu,
   DownloadCloud,
   ExternalLink,
   FolderOpen,
@@ -233,6 +234,12 @@ export function CommandPalette({
                       icon={<Cloud className="h-3.5 w-3.5 text-sky-500" />}
                       label="View: GitHub Cloud & Clone"
                       shortcut="5"
+                    />
+                    <CommandItem
+                      onSelect={() => closeAndRun(() => onSwitchView("ai"))}
+                      icon={<Cpu className="h-3.5 w-3.5 text-violet-500" />}
+                      label="View: AI Usage & Quotas"
+                      shortcut="6"
                     />
                     <CommandItem
                       onSelect={() => closeAndRun(onToggleTheme)}

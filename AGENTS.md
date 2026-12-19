@@ -1,7 +1,7 @@
 # AGENTS.md — Dev Dashboard Engineering Guide
 
 ## Overview
-**Dev Dashboard** is a native Windows desktop application built with **Wails v2 (Go)** + **React 19 / TypeScript / Tailwind CSS v4 / Vite** for managing local projects, git backups, disk footprint, IDE launching, dev servers, `.env` secrets, and GitHub cloud repositories.
+**Dev Dashboard** is a native Windows desktop application built with **Wails v2 (Go)** + **React 19 / TypeScript / Tailwind CSS v4 / Vite** for managing local projects, git backups, disk footprint, IDE launching, dev servers, `.env` secrets, GitHub cloud repositories, and local Gemini / Antigravity AI token & quota analytics.
 
 ## Repository Layout
 - `main.go` — Wails v2 application entry point (`OnStartup`, `OnShutdown`, dark `#09090b` window).
@@ -17,6 +17,7 @@
 - `internal/gitops/` — Concurrent git inspector, mass `fetch`, `stash` & branch management, conflict-free `pull --ff-only`, inline diffs, `gh` GitHub integration, and Activity heatmap/rhythm aggregation.
 - `internal/launcher/launcher.go` — Auto-detection & detached launching of Antigravity IDE, VS Code, Cursor, JetBrains Toolbox, Terminal, Explorer, and exact Unity versions.
 - `internal/runner/runner.go` — Script detection (`package.json`, `docker-compose`, `wails`, `go`), managed dev server runner with localhost URL detection & `taskkill /F /T` cleanup, plus local listening dev ports inspector.
+- `internal/aiusage/` — Local read-only Antigravity (`conversation_summaries.db` via pure-Go `modernc.org/sqlite` + `transcript.jsonl`) & Gemini CLI (`~/.gemini/tmp/*/chats/session-*.json`) token collector, 5-hour rolling window & weekly quota analyzer, 1-click quota calibration, and model/effort optimization advisor.
 - `frontend/` — React 19 + TS + Tailwind v4 (`pnpm`, `@tanstack/react-table` v8, `cmdk`, Radix UI, Lucide). Generated Wails bindings live in `frontend/wailsjs/`.
 
 ## Common Commands

@@ -17,8 +17,11 @@ type AppConfig struct {
 	Density           string              `json:"density"` // "comfortable" | "compact"
 	SortBy            string              `json:"sortBy"`
 	SortDesc          bool                `json:"sortDesc"`
-	ArchivedProjects  []ArchivedProject   `json:"archivedProjects"`
-	CleanupHistory    []CleanupRecord     `json:"cleanupHistory"`
+	ArchivedProjects       []ArchivedProject `json:"archivedProjects"`
+	CleanupHistory         []CleanupRecord   `json:"cleanupHistory"`
+	AIPlanPreset           string            `json:"aiPlanPreset"` // "pro" | "ultra" | "custom"
+	AIQuota5hBudgetUSD     float64           `json:"aiQuota5hBudgetUsd"`
+	AIQuotaWeeklyBudgetUSD float64           `json:"aiQuotaWeeklyBudgetUsd"`
 }
 
 // ArchivedProject records a local project with a remote that was deleted to free disk space.
@@ -408,4 +411,180 @@ type ListeningPort struct {
 	PID         int    `json:"pid"`
 	ProcessName string `json:"processName"`
 	URL         string `json:"url"`
+}
+
+// AIModelBreakdown summarizes token consumption and estimated API-equivalent cost for one model+effort.
+type AIModelBreakdown struct {
+	ModelID          string  `json:"modelId"`
+	Label            string  `json:"label"`
+	Family           string  `json:"family"`
+	Effort           string  `json:"effort"`
+	Source           string  `json:"source"` // "antigravity" | "gemini-cli"
+	Turns            int     `json:"turns"`
+	InputTokens      int64   `json:"inputTokens"`
+	CacheReadTokens  int64   `json:"cacheReadTokens"`
+	OutputTokens     int64   `json:"outputTokens"`
+	ThoughtTokens    int64   `json:"thoughtTokens"`
+	EstCostUSD       float64 `json:"estCostUsd"`
+	SharePercent     float64 `json:"sharePercent"`
+	AvgOutputPerTurn float64 `json:"avgOutputPerTurn"`
+	InputRatePerM    float64 `json:"inputRatePerM"`
+	CacheRatePerM    float64 `json:"cacheRatePerM"`
+	OutputRatePerM   float64 `json:"outputRatePerM"`
+}
+
+// AIProjectUsage aggregates AI token consumption attributed to a project or unmapped workspace.
+type AIProjectUsage struct {
+	ProjectName     string  `json:"projectName"`
+	ProjectPath     string  `json:"projectPath"`
+	Conversations   int     `json:"conversations"`
+	Turns           int     `json:"turns"`
+	InputTokens     int64   `json:"inputTokens"`
+	CacheReadTokens int64   `json:"cacheReadTokens"`
+	OutputTokens    int64   `json:"outputTokens"`
+	EstCostUSD      float64 `json:"estCostUsd"`
+	SharePercent    float64 `json:"sharePercent"`
+	CacheHitPercent float64 `json:"cacheHitPercent"`
+	TopModel        string  `json:"topModel"`
+	LastActive      string  `json:"lastActive"`
+	MappedToLocal   bool    `json:"mappedToLocal"`
+	Color           string  `json:"color"`
+}
+
+// AIConversationSummary summarizes a single Antigravity conversation or Gemini CLI session.
+type AIConversationSummary struct {
+	ConversationID  string  `json:"conversationId"`
+	Title           string  `json:"title"`
+	ProjectName     string  `json:"projectName"`
+	ProjectPath     string  `json:"projectPath"`
+	Source          string  `json:"source"`
+	Turns           int     `json:"turns"`
+	InputTokens     int64   `json:"inputTokens"`
+	CacheReadTokens int64   `json:"cacheReadTokens"`
+	OutputTokens    int64   `json:"outputTokens"`
+	EstCostUSD      float64 `json:"estCostUsd"`
+	CacheHitPercent float64 `json:"cacheHitPercent"`
+	TopModel        string  `json:"topModel"`
+	LastActive      string  `json:"lastActive"`
+	IsSubagent      bool    `json:"isSubagent"`
+}
+
+// AIWindowDriver explains which project, conversation, and model drove consumption inside a 5h or weekly window.
+type AIWindowDriver struct {
+	ProjectName    string  `json:"projectName"`
+	ProjectPath    string  `json:"projectPath"`
+	ConversationID string  `json:"conversationId"`
+	Title          string  `json:"title"`
+	Model          string  `json:"model"`
+	Turns          int     `json:"turns"`
+	InputTokens    int64   `json:"inputTokens"`
+	OutputTokens   int64   `json:"outputTokens"`
+	EstCostUSD     float64 `json:"estCostUsd"`
+	SharePercent   float64 `json:"sharePercent"`
+}
+
+// AIQuotaWindow represents a 5-hour quota bucket or weekly quota window with top cost drivers.
+type AIQuotaWindow struct {
+	ID                string           `json:"id"`
+	StartISO          string           `json:"startIso"`
+	EndISO            string           `json:"endIso"`
+	Label             string           `json:"label"`
+	Turns             int              `json:"turns"`
+	InputTokens       int64            `json:"inputTokens"`
+	CacheReadTokens   int64            `json:"cacheReadTokens"`
+	OutputTokens      int64            `json:"outputTokens"`
+	EstCostUSD        float64          `json:"estCostUsd"`
+	BudgetPercent     float64          `json:"budgetPercent"`
+	HitWarning        bool             `json:"hitWarning"`
+	HitCap            bool             `json:"hitCap"`
+	NextDropInMinutes int              `json:"nextDropInMinutes,omitempty"`
+	NextDropUSD       float64          `json:"nextDropUsd,omitempty"`
+	TopDrivers        []AIWindowDriver `json:"topDrivers"`
+}
+
+// AIDailyUsage aggregates daily AI token consumption.
+type AIDailyUsage struct {
+	Date            string  `json:"date"`
+	Turns           int     `json:"turns"`
+	InputTokens     int64   `json:"inputTokens"`
+	CacheReadTokens int64   `json:"cacheReadTokens"`
+	OutputTokens    int64   `json:"outputTokens"`
+	EstCostUSD      float64 `json:"estCostUsd"`
+}
+
+// AIRecommendation is an automated, math-backed model/effort/context suggestion.
+type AIRecommendation struct {
+	ID                     string  `json:"id"`
+	Kind                   string  `json:"kind"`     // "upgrade_quality" | "save_5h" | "reduce_context" | "orchestrator"
+	Severity               string  `json:"severity"` // "opportunity" | "warn" | "tip"
+	Title                  string  `json:"title"`
+	Summary                string  `json:"summary"`
+	FromModel              string  `json:"fromModel,omitempty"`
+	ToModel                string  `json:"toModel,omitempty"`
+	CostMultiplier         float64 `json:"costMultiplier,omitempty"`
+	DeltaWeeklyUSD         float64 `json:"deltaWeeklyUsd,omitempty"`
+	ProjectedWeeklyPercent float64 `json:"projectedWeeklyPercent,omitempty"`
+}
+
+// AIModelOption describes a model+effort preset available in the What-If Simulator.
+type AIModelOption struct {
+	ID             string  `json:"id"`
+	Label          string  `json:"label"`
+	Family         string  `json:"family"`
+	Effort         string  `json:"effort"`
+	InputRatePerM  float64 `json:"inputRatePerM"`
+	CacheRatePerM  float64 `json:"cacheRatePerM"`
+	OutputRatePerM float64 `json:"outputRatePerM"`
+	EffortFactor   float64 `json:"effortFactor"`
+}
+
+// AIUsageReport holds complete local Antigravity + Gemini CLI token, quota, and advisor analytics.
+type AIUsageReport struct {
+	Days               int                     `json:"days"`
+	SourceFilter       string                  `json:"sourceFilter"`
+	PlanPreset         string                  `json:"planPreset"`
+	Budget5hUSD        float64                 `json:"budget5hUsd"`
+	BudgetWeeklyUSD    float64                 `json:"budgetWeeklyUsd"`
+	TotalConversations int                     `json:"totalConversations"`
+	TotalTurns         int                     `json:"totalTurns"`
+	InputTokens        int64                   `json:"inputTokens"`
+	CacheReadTokens    int64                   `json:"cacheReadTokens"`
+	OutputTokens       int64                   `json:"outputTokens"`
+	CacheHitPercent    float64                 `json:"cacheHitPercent"`
+	EstTotalCostUSD    float64                 `json:"estTotalCostUsd"`
+	Current5h          AIQuotaWindow           `json:"current5h"`
+	CurrentWeek        AIQuotaWindow           `json:"currentWeek"`
+	Total5hWindows     int                     `json:"total5hWindows"`
+	Heavy5hWindows     int                     `json:"heavy5hWindows"`
+	Capped5hWindows    int                     `json:"capped5hWindows"`
+	TotalWeeks         int                     `json:"totalWeeks"`
+	HeavyWeeks         int                     `json:"heavyWeeks"`
+	CappedWeeks        int                     `json:"cappedWeeks"`
+	Peak5hUSD          float64                 `json:"peak5hUsd"`
+	PeakWeeklyUSD      float64                 `json:"peakWeeklyUsd"`
+	AvgWeeklyUSD       float64                 `json:"avgWeeklyUsd"`
+	AvgWeeklyPercent   float64                 `json:"avgWeeklyPercent"`
+	Projects           []AIProjectUsage        `json:"projects"`
+	Models             []AIModelBreakdown      `json:"models"`
+	Daily              []AIDailyUsage          `json:"daily"`
+	Windows5h          []AIQuotaWindow         `json:"windows5h"`
+	Weeks              []AIQuotaWindow         `json:"weeks"`
+	TopConversations   []AIConversationSummary `json:"topConversations"`
+	Recommendations    []AIRecommendation      `json:"recommendations"`
+	ModelOptions       []AIModelOption         `json:"modelOptions"`
+	SourcesSummary     string                  `json:"sourcesSummary"`
+}
+
+// ProjectAIUsageSummary is a compact per-project AI usage card for ProjectDrawer -> Overview.
+type ProjectAIUsageSummary struct {
+	ProjectPath     string  `json:"projectPath"`
+	Conversations   int     `json:"conversations"`
+	Turns           int     `json:"turns"`
+	InputTokens     int64   `json:"inputTokens"`
+	CacheReadTokens int64   `json:"cacheReadTokens"`
+	OutputTokens    int64   `json:"outputTokens"`
+	CacheHitPercent float64 `json:"cacheHitPercent"`
+	EstCostUSD      float64 `json:"estCostUsd"`
+	TopModel        string  `json:"topModel"`
+	LastActive      string  `json:"lastActive"`
 }

@@ -4,6 +4,8 @@ import {types} from '../models';
 
 export function ApplyStash(arg1:string,arg2:string,arg3:boolean):Promise<types.GitInfo>;
 
+export function CalibrateAIQuota(arg1:string,arg2:number):Promise<types.AppConfig>;
+
 export function CancelFetch():Promise<void>;
 
 export function CleanPaths(arg1:string,arg2:Array<string>,arg3:boolean):Promise<number>;
@@ -24,11 +26,15 @@ export function FetchAllRepos():Promise<number>;
 
 export function FetchRepo(arg1:string):Promise<types.GitInfo>;
 
+export function GetAIUsageReport(arg1:number,arg2:string):Promise<types.AIUsageReport>;
+
 export function GetActivityCommitsForDate(arg1:string):Promise<Array<types.RecentCommitEntry>>;
 
 export function GetActivityReport(arg1:number,arg2:boolean,arg3:boolean):Promise<types.ActivityReport>;
 
 export function GetInitialState():Promise<types.InitialState>;
+
+export function GetProjectAIUsage(arg1:string):Promise<types.ProjectAIUsageSummary>;
 
 export function GetProjectArtifacts(arg1:string):Promise<types.ProjectArtifacts>;
 
@@ -95,5 +101,7 @@ export function ToggleContainer(arg1:string):Promise<types.AppConfig>;
 export function ToggleHidden(arg1:string):Promise<types.AppConfig>;
 
 export function TogglePin(arg1:string):Promise<types.AppConfig>;
+
+export function UpdateAIQuotaBudgets(arg1:string,arg2:number,arg3:number):Promise<types.AppConfig>;
 
 export function UpdateConfig(arg1:types.AppConfig):Promise<types.AppConfig>;

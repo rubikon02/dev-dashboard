@@ -1,6 +1,7 @@
 import {
   Activity,
   Cloud,
+  Cpu,
   FolderGit2,
   HardDrive,
   Keyboard,
@@ -55,6 +56,7 @@ export function HeaderBar({
     { id: "optimizer", label: "Optimizer", kbd: "3", icon: <Sparkles className="h-3.5 w-3.5" /> },
     { id: "activity", label: "Activity", kbd: "4", icon: <Activity className="h-3.5 w-3.5" /> },
     { id: "github", label: "GitHub", kbd: "5", icon: <Cloud className="h-3.5 w-3.5" /> },
+    { id: "ai", label: "AI Usage", kbd: "6", icon: <Cpu className="h-3.5 w-3.5" /> },
   ];
 
   return (

@@ -6,6 +6,10 @@ export function ApplyStash(arg1, arg2, arg3) {
   return window['go']['main']['App']['ApplyStash'](arg1, arg2, arg3);
 }
 
+export function CalibrateAIQuota(arg1, arg2) {
+  return window['go']['main']['App']['CalibrateAIQuota'](arg1, arg2);
+}
+
 export function CancelFetch() {
   return window['go']['main']['App']['CancelFetch']();
 }
@@ -46,6 +50,10 @@ export function FetchRepo(arg1) {
   return window['go']['main']['App']['FetchRepo'](arg1);
 }
 
+export function GetAIUsageReport(arg1, arg2) {
+  return window['go']['main']['App']['GetAIUsageReport'](arg1, arg2);
+}
+
 export function GetActivityCommitsForDate(arg1) {
   return window['go']['main']['App']['GetActivityCommitsForDate'](arg1);
 }
@@ -56,6 +64,10 @@ export function GetActivityReport(arg1, arg2, arg3) {
 
 export function GetInitialState() {
   return window['go']['main']['App']['GetInitialState']();
+}
+
+export function GetProjectAIUsage(arg1) {
+  return window['go']['main']['App']['GetProjectAIUsage'](arg1);
 }
 
 export function GetProjectArtifacts(arg1) {
@@ -188,6 +200,10 @@ export function ToggleHidden(arg1) {
 
 export function TogglePin(arg1) {
   return window['go']['main']['App']['TogglePin'](arg1);
+}
+
+export function UpdateAIQuotaBudgets(arg1, arg2, arg3) {
+  return window['go']['main']['App']['UpdateAIQuotaBudgets'](arg1, arg2, arg3);
 }
 
 export function UpdateConfig(arg1) {

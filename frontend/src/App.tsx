@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ActivePortsModal } from "./components/ActivePortsModal";
 import { ActivityView } from "./components/ActivityView";
+import { AIUsageView } from "./components/AIUsageView";
 import { BackgroundTasksBar } from "./components/BackgroundTasksBar";
 import { CommandPalette } from "./components/CommandPalette";
 import { DiskOverviewView } from "./components/DiskOverviewView";
@@ -195,6 +196,7 @@ export function App() {
       if (idx === 3) setActiveView("optimizer");
       if (idx === 4) setActiveView("activity");
       if (idx === 5) setActiveView("github");
+      if (idx === 6) setActiveView("ai");
     },
     onEscape: () => {
       if (paletteOpen) setPaletteOpen(false);
@@ -359,6 +361,15 @@ export function App() {
               onOpenDrawer={openDrawer}
             />
           )}
+
+          {activeView === "ai" && (
+            <AIUsageView
+              projects={projects}
+              onOpenDrawer={openDrawer}
+              onConfigUpdated={data.syncConfig}
+              onNotify={data.pushToast}
+            />
+          )}
         </main>
 
         <BackgroundTasksBar
@@ -398,6 +409,7 @@ export function App() {
           onSaveMeta={data.saveMeta}
           onToggleHidden={data.toggleHidden}
           onToggleContainer={data.toggleContainer}
+          onOpenAIUsage={() => setActiveView("ai")}
         />
 
         <CommandPalette

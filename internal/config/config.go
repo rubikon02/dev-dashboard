@@ -33,8 +33,11 @@ func DefaultConfig() types.AppConfig {
 		Density:           "comfortable",
 		SortBy:            "totalBytes",
 		SortDesc:          true,
-		ArchivedProjects:  []types.ArchivedProject{},
-		CleanupHistory:    []types.CleanupRecord{},
+		ArchivedProjects:       []types.ArchivedProject{},
+		CleanupHistory:         []types.CleanupRecord{},
+		AIPlanPreset:           "pro",
+		AIQuota5hBudgetUSD:     15.0,
+		AIQuotaWeeklyBudgetUSD: 60.0,
 	}
 }
 
@@ -115,6 +118,15 @@ func (s *Store) LoadConfig() (types.AppConfig, error) {
 	}
 	if cfg.CleanupHistory == nil {
 		cfg.CleanupHistory = []types.CleanupRecord{}
+	}
+	if cfg.AIPlanPreset != "pro" && cfg.AIPlanPreset != "ultra" && cfg.AIPlanPreset != "custom" {
+		cfg.AIPlanPreset = "pro"
+	}
+	if cfg.AIQuota5hBudgetUSD <= 0 {
+		cfg.AIQuota5hBudgetUSD = 15.0
+	}
+	if cfg.AIQuotaWeeklyBudgetUSD <= 0 {
+		cfg.AIQuotaWeeklyBudgetUSD = 60.0
 	}
 	return cfg, nil
 }

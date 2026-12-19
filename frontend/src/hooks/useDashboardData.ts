@@ -432,6 +432,10 @@ export function useDashboardData() {
     [applyTheme, triggerScan]
   );
 
+  const syncConfig = useCallback((nextCfg: types.AppConfig) => {
+    setConfig(nextCfg);
+  }, []);
+
   const toggleTheme = useCallback(async () => {
     if (!config) return;
     const nextTheme = config.theme === "light" ? "dark" : "light";
@@ -648,6 +652,7 @@ export function useDashboardData() {
     toggleContainer,
     saveMeta,
     saveConfig,
+    syncConfig,
     toggleTheme,
     cleanProjectPaths,
     deleteWholeProject,

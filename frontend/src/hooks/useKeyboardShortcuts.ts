@@ -9,7 +9,7 @@ export interface ShortcutHandlers {
   onRescan: () => void;
   onFetchAll: () => void;
   onFocusSearch: () => void;
-  onSwitchView: (idx: 1 | 2 | 3 | 4 | 5) => void;
+  onSwitchView: (idx: 1 | 2 | 3 | 4 | 5 | 6) => void;
   onEscape: () => void;
   onMoveSelection: (delta: number) => void;
   onOpenDrawer: () => void;
@@ -93,6 +93,11 @@ export function useKeyboardShortcuts(h: ShortcutHandlers) {
         if (e.key === "5") {
           e.preventDefault();
           h.onSwitchView(5);
+          return;
+        }
+        if (e.key === "6") {
+          e.preventDefault();
+          h.onSwitchView(6);
           return;
         }
         if (e.shiftKey && key === "f") {

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"dev-dashboard/internal/aiusage"
 	"dev-dashboard/internal/config"
 	"dev-dashboard/internal/gitops"
 	"dev-dashboard/internal/launcher"
@@ -28,6 +29,7 @@ type App struct {
 	selfPath      string
 	deleter       *scanner.Deleter
 	runnerMgr     *runner.Manager
+	aiCollector   *aiusage.Collector
 	mu            sync.RWMutex
 	cfg           types.AppConfig
 	snapshot      types.DashboardSnapshot
@@ -50,6 +52,7 @@ func NewApp() *App {
 		store:         store,
 		selfPath:      selfPath,
 		cfg:           cfg,
+		aiCollector:   aiusage.NewCollector(),
 		commitsByDate: map[string][]types.RecentCommitEntry{},
 	}
 	a.deleter = scanner.NewDeleter(cfg.RootDirs, selfPath, func(ev types.DeleteProgressEvent) {
@@ -444,6 +447,117 @@ func (a *App) GetActivityCommitsForDate(date string) []types.RecentCommitEntry {
 	out := make([]types.RecentCommitEntry, len(list))
 	copy(out, list)
 	return out
+}
+
+// GetAIUsageReport scans local Antigravity and Gemini CLI logs for token consumption, 5h/weekly windows, and advisor tips.
+func (a *App) GetAIUsageReport(days int, sourceFilter string) (types.AIUsageReport, error) {
+	a.mu.RLock()
+	projects := append([]types.Project(nil), a.snapshot.Projects...)
+	cfg := a.cfg
+	collector := a.aiCollector
+	a.mu.RUnlock()
+	if collector == nil {
+		collector = aiusage.NewCollector()
+	}
+
+	events, sourcesSummary, err := collector.Collect(a.baseContext(), aiusage.DefaultGeminiHome(), projects)
+	if err != nil {
+		return types.AIUsageReport{}, err
+	}
+
+	rep := aiusage.BuildReport(events, aiusage.ReportOptions{
+		Days:            days,
+		SourceFilter:    sourceFilter,
+		PlanPreset:      cfg.AIPlanPreset,
+		Budget5hUSD:     cfg.AIQuota5hBudgetUSD,
+		BudgetWeeklyUSD: cfg.AIQuotaWeeklyBudgetUSD,
+		SourcesSummary:  sourcesSummary,
+		Now:             time.Now(),
+	})
+	return rep, nil
+}
+
+// GetProjectAIUsage returns compact AI token statistics for a single local project.
+func (a *App) GetProjectAIUsage(projectPath string) (types.ProjectAIUsageSummary, error) {
+	a.mu.RLock()
+	projects := append([]types.Project(nil), a.snapshot.Projects...)
+	collector := a.aiCollector
+	a.mu.RUnlock()
+	if collector == nil {
+		collector = aiusage.NewCollector()
+	}
+
+	events, _, err := collector.Collect(a.baseContext(), aiusage.DefaultGeminiHome(), projects)
+	if err != nil {
+		return types.ProjectAIUsageSummary{ProjectPath: projectPath}, err
+	}
+	return aiusage.BuildProjectSummary(events, filepath.Clean(projectPath)), nil
+}
+
+// UpdateAIQuotaBudgets saves the user's selected plan preset and 5h/weekly quota budgets.
+func (a *App) UpdateAIQuotaBudgets(planPreset string, budget5h float64, budgetWeekly float64) (types.AppConfig, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch planPreset {
+	case "pro":
+		a.cfg.AIPlanPreset = "pro"
+		if budget5h <= 0 {
+			budget5h = 15.0
+		}
+		if budgetWeekly <= 0 {
+			budgetWeekly = 60.0
+		}
+	case "ultra":
+		a.cfg.AIPlanPreset = "ultra"
+		if budget5h <= 0 {
+			budget5h = 75.0
+		}
+		if budgetWeekly <= 0 {
+			budgetWeekly = 300.0
+		}
+	default:
+		a.cfg.AIPlanPreset = "custom"
+	}
+	if budget5h > 0 {
+		a.cfg.AIQuota5hBudgetUSD = budget5h
+	}
+	if budgetWeekly > 0 {
+		a.cfg.AIQuotaWeeklyBudgetUSD = budgetWeekly
+	}
+	err := a.store.SaveConfig(a.cfg)
+	return a.cfg, err
+}
+
+// CalibrateAIQuota calculates personal 5h or weekly budget from the user's current Antigravity % used reading.
+func (a *App) CalibrateAIQuota(windowType string, currentUsedPercent float64) (types.AppConfig, error) {
+	if currentUsedPercent < 1 || currentUsedPercent > 100 {
+		return a.cfg, errors.New("enter a percentage between 1 and 100")
+	}
+	rep, err := a.GetAIUsageReport(30, "antigravity")
+	if err != nil {
+		return a.cfg, err
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if windowType == "5h" {
+		spend := rep.Current5h.EstCostUSD
+		if spend <= 0 {
+			return a.cfg, errors.New("no Antigravity usage recorded in the last 5 hours to calibrate from")
+		}
+		a.cfg.AIQuota5hBudgetUSD = float64(int((spend/(currentUsedPercent/100.0))*100+0.5)) / 100.0
+		a.cfg.AIPlanPreset = "custom"
+	} else {
+		spend := rep.CurrentWeek.EstCostUSD
+		if spend <= 0 {
+			return a.cfg, errors.New("no Antigravity usage recorded in the last 7 days to calibrate from")
+		}
+		a.cfg.AIQuotaWeeklyBudgetUSD = float64(int((spend/(currentUsedPercent/100.0))*100+0.5)) / 100.0
+		a.cfg.AIPlanPreset = "custom"
+	}
+	err = a.store.SaveConfig(a.cfg)
+	return a.cfg, err
 }
 
 // ListGitHubRepos fetches the user's GitHub repositories and maps local clones.

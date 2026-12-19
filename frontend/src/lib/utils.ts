@@ -20,6 +20,22 @@ export function formatNumber(n: number): string {
   return new Intl.NumberFormat("en-US").format(n || 0);
 }
 
+export function formatTokens(n: number): string {
+  if (!n || n <= 0) return "0";
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)}B`;
+  if (n >= 10_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 10_000) return `${(n / 1_000).toFixed(1)}k`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(2)}k`;
+  return formatNumber(Math.round(n));
+}
+
+export function formatUSD(v: number): string {
+  const num = Number.isFinite(v) ? v : 0;
+  if (Math.abs(num) >= 100) return `$${num.toFixed(1)}`;
+  return `$${num.toFixed(2)}`;
+}
+
 export function parseDate(v: unknown): Date | null {
   if (!v) return null;
   if (v instanceof Date) return isNaN(v.getTime()) ? null : v;
@@ -109,5 +125,5 @@ export type FilterPreset =
   | "stale"
   | "hidden";
 
-export type AppView = "projects" | "disk" | "optimizer" | "activity" | "github";
+export type AppView = "projects" | "disk" | "optimizer" | "activity" | "github" | "ai";
 export type DrawerTab = "overview" | "disk" | "git" | "run" | "env" | "cleanup" | "delete";

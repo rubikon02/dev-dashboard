@@ -1,5 +1,384 @@
 export namespace types {
 	
+	export class AIConversationSummary {
+	    conversationId: string;
+	    title: string;
+	    projectName: string;
+	    projectPath: string;
+	    source: string;
+	    turns: number;
+	    inputTokens: number;
+	    cacheReadTokens: number;
+	    outputTokens: number;
+	    estCostUsd: number;
+	    cacheHitPercent: number;
+	    topModel: string;
+	    lastActive: string;
+	    isSubagent: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AIConversationSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.conversationId = source["conversationId"];
+	        this.title = source["title"];
+	        this.projectName = source["projectName"];
+	        this.projectPath = source["projectPath"];
+	        this.source = source["source"];
+	        this.turns = source["turns"];
+	        this.inputTokens = source["inputTokens"];
+	        this.cacheReadTokens = source["cacheReadTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.estCostUsd = source["estCostUsd"];
+	        this.cacheHitPercent = source["cacheHitPercent"];
+	        this.topModel = source["topModel"];
+	        this.lastActive = source["lastActive"];
+	        this.isSubagent = source["isSubagent"];
+	    }
+	}
+	export class AIDailyUsage {
+	    date: string;
+	    turns: number;
+	    inputTokens: number;
+	    cacheReadTokens: number;
+	    outputTokens: number;
+	    estCostUsd: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AIDailyUsage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.turns = source["turns"];
+	        this.inputTokens = source["inputTokens"];
+	        this.cacheReadTokens = source["cacheReadTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.estCostUsd = source["estCostUsd"];
+	    }
+	}
+	export class AIModelBreakdown {
+	    modelId: string;
+	    label: string;
+	    family: string;
+	    effort: string;
+	    source: string;
+	    turns: number;
+	    inputTokens: number;
+	    cacheReadTokens: number;
+	    outputTokens: number;
+	    thoughtTokens: number;
+	    estCostUsd: number;
+	    sharePercent: number;
+	    avgOutputPerTurn: number;
+	    inputRatePerM: number;
+	    cacheRatePerM: number;
+	    outputRatePerM: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AIModelBreakdown(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.modelId = source["modelId"];
+	        this.label = source["label"];
+	        this.family = source["family"];
+	        this.effort = source["effort"];
+	        this.source = source["source"];
+	        this.turns = source["turns"];
+	        this.inputTokens = source["inputTokens"];
+	        this.cacheReadTokens = source["cacheReadTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.thoughtTokens = source["thoughtTokens"];
+	        this.estCostUsd = source["estCostUsd"];
+	        this.sharePercent = source["sharePercent"];
+	        this.avgOutputPerTurn = source["avgOutputPerTurn"];
+	        this.inputRatePerM = source["inputRatePerM"];
+	        this.cacheRatePerM = source["cacheRatePerM"];
+	        this.outputRatePerM = source["outputRatePerM"];
+	    }
+	}
+	export class AIModelOption {
+	    id: string;
+	    label: string;
+	    family: string;
+	    effort: string;
+	    inputRatePerM: number;
+	    cacheRatePerM: number;
+	    outputRatePerM: number;
+	    effortFactor: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AIModelOption(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.family = source["family"];
+	        this.effort = source["effort"];
+	        this.inputRatePerM = source["inputRatePerM"];
+	        this.cacheRatePerM = source["cacheRatePerM"];
+	        this.outputRatePerM = source["outputRatePerM"];
+	        this.effortFactor = source["effortFactor"];
+	    }
+	}
+	export class AIProjectUsage {
+	    projectName: string;
+	    projectPath: string;
+	    conversations: number;
+	    turns: number;
+	    inputTokens: number;
+	    cacheReadTokens: number;
+	    outputTokens: number;
+	    estCostUsd: number;
+	    sharePercent: number;
+	    cacheHitPercent: number;
+	    topModel: string;
+	    lastActive: string;
+	    mappedToLocal: boolean;
+	    color: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AIProjectUsage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectName = source["projectName"];
+	        this.projectPath = source["projectPath"];
+	        this.conversations = source["conversations"];
+	        this.turns = source["turns"];
+	        this.inputTokens = source["inputTokens"];
+	        this.cacheReadTokens = source["cacheReadTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.estCostUsd = source["estCostUsd"];
+	        this.sharePercent = source["sharePercent"];
+	        this.cacheHitPercent = source["cacheHitPercent"];
+	        this.topModel = source["topModel"];
+	        this.lastActive = source["lastActive"];
+	        this.mappedToLocal = source["mappedToLocal"];
+	        this.color = source["color"];
+	    }
+	}
+	export class AIWindowDriver {
+	    projectName: string;
+	    projectPath: string;
+	    conversationId: string;
+	    title: string;
+	    model: string;
+	    turns: number;
+	    inputTokens: number;
+	    outputTokens: number;
+	    estCostUsd: number;
+	    sharePercent: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AIWindowDriver(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectName = source["projectName"];
+	        this.projectPath = source["projectPath"];
+	        this.conversationId = source["conversationId"];
+	        this.title = source["title"];
+	        this.model = source["model"];
+	        this.turns = source["turns"];
+	        this.inputTokens = source["inputTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.estCostUsd = source["estCostUsd"];
+	        this.sharePercent = source["sharePercent"];
+	    }
+	}
+	export class AIQuotaWindow {
+	    id: string;
+	    startIso: string;
+	    endIso: string;
+	    label: string;
+	    turns: number;
+	    inputTokens: number;
+	    cacheReadTokens: number;
+	    outputTokens: number;
+	    estCostUsd: number;
+	    budgetPercent: number;
+	    hitWarning: boolean;
+	    hitCap: boolean;
+	    nextDropInMinutes?: number;
+	    nextDropUsd?: number;
+	    topDrivers: AIWindowDriver[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AIQuotaWindow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.startIso = source["startIso"];
+	        this.endIso = source["endIso"];
+	        this.label = source["label"];
+	        this.turns = source["turns"];
+	        this.inputTokens = source["inputTokens"];
+	        this.cacheReadTokens = source["cacheReadTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.estCostUsd = source["estCostUsd"];
+	        this.budgetPercent = source["budgetPercent"];
+	        this.hitWarning = source["hitWarning"];
+	        this.hitCap = source["hitCap"];
+	        this.nextDropInMinutes = source["nextDropInMinutes"];
+	        this.nextDropUsd = source["nextDropUsd"];
+	        this.topDrivers = this.convertValues(source["topDrivers"], AIWindowDriver);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AIRecommendation {
+	    id: string;
+	    kind: string;
+	    severity: string;
+	    title: string;
+	    summary: string;
+	    fromModel?: string;
+	    toModel?: string;
+	    costMultiplier?: number;
+	    deltaWeeklyUsd?: number;
+	    projectedWeeklyPercent?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AIRecommendation(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.severity = source["severity"];
+	        this.title = source["title"];
+	        this.summary = source["summary"];
+	        this.fromModel = source["fromModel"];
+	        this.toModel = source["toModel"];
+	        this.costMultiplier = source["costMultiplier"];
+	        this.deltaWeeklyUsd = source["deltaWeeklyUsd"];
+	        this.projectedWeeklyPercent = source["projectedWeeklyPercent"];
+	    }
+	}
+	export class AIUsageReport {
+	    days: number;
+	    sourceFilter: string;
+	    planPreset: string;
+	    budget5hUsd: number;
+	    budgetWeeklyUsd: number;
+	    totalConversations: number;
+	    totalTurns: number;
+	    inputTokens: number;
+	    cacheReadTokens: number;
+	    outputTokens: number;
+	    cacheHitPercent: number;
+	    estTotalCostUsd: number;
+	    current5h: AIQuotaWindow;
+	    currentWeek: AIQuotaWindow;
+	    total5hWindows: number;
+	    heavy5hWindows: number;
+	    capped5hWindows: number;
+	    totalWeeks: number;
+	    heavyWeeks: number;
+	    cappedWeeks: number;
+	    peak5hUsd: number;
+	    peakWeeklyUsd: number;
+	    avgWeeklyUsd: number;
+	    avgWeeklyPercent: number;
+	    projects: AIProjectUsage[];
+	    models: AIModelBreakdown[];
+	    daily: AIDailyUsage[];
+	    windows5h: AIQuotaWindow[];
+	    weeks: AIQuotaWindow[];
+	    topConversations: AIConversationSummary[];
+	    recommendations: AIRecommendation[];
+	    modelOptions: AIModelOption[];
+	    sourcesSummary: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AIUsageReport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.days = source["days"];
+	        this.sourceFilter = source["sourceFilter"];
+	        this.planPreset = source["planPreset"];
+	        this.budget5hUsd = source["budget5hUsd"];
+	        this.budgetWeeklyUsd = source["budgetWeeklyUsd"];
+	        this.totalConversations = source["totalConversations"];
+	        this.totalTurns = source["totalTurns"];
+	        this.inputTokens = source["inputTokens"];
+	        this.cacheReadTokens = source["cacheReadTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.cacheHitPercent = source["cacheHitPercent"];
+	        this.estTotalCostUsd = source["estTotalCostUsd"];
+	        this.current5h = this.convertValues(source["current5h"], AIQuotaWindow);
+	        this.currentWeek = this.convertValues(source["currentWeek"], AIQuotaWindow);
+	        this.total5hWindows = source["total5hWindows"];
+	        this.heavy5hWindows = source["heavy5hWindows"];
+	        this.capped5hWindows = source["capped5hWindows"];
+	        this.totalWeeks = source["totalWeeks"];
+	        this.heavyWeeks = source["heavyWeeks"];
+	        this.cappedWeeks = source["cappedWeeks"];
+	        this.peak5hUsd = source["peak5hUsd"];
+	        this.peakWeeklyUsd = source["peakWeeklyUsd"];
+	        this.avgWeeklyUsd = source["avgWeeklyUsd"];
+	        this.avgWeeklyPercent = source["avgWeeklyPercent"];
+	        this.projects = this.convertValues(source["projects"], AIProjectUsage);
+	        this.models = this.convertValues(source["models"], AIModelBreakdown);
+	        this.daily = this.convertValues(source["daily"], AIDailyUsage);
+	        this.windows5h = this.convertValues(source["windows5h"], AIQuotaWindow);
+	        this.weeks = this.convertValues(source["weeks"], AIQuotaWindow);
+	        this.topConversations = this.convertValues(source["topConversations"], AIConversationSummary);
+	        this.recommendations = this.convertValues(source["recommendations"], AIRecommendation);
+	        this.modelOptions = this.convertValues(source["modelOptions"], AIModelOption);
+	        this.sourcesSummary = source["sourcesSummary"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class ProjectDayCount {
 	    projectName: string;
 	    projectPath: string;
@@ -210,6 +589,9 @@ export namespace types {
 	    sortDesc: boolean;
 	    archivedProjects: ArchivedProject[];
 	    cleanupHistory: CleanupRecord[];
+	    aiPlanPreset: string;
+	    aiQuota5hBudgetUsd: number;
+	    aiQuotaWeeklyBudgetUsd: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppConfig(source);
@@ -232,6 +614,9 @@ export namespace types {
 	        this.sortDesc = source["sortDesc"];
 	        this.archivedProjects = this.convertValues(source["archivedProjects"], ArchivedProject);
 	        this.cleanupHistory = this.convertValues(source["cleanupHistory"], CleanupRecord);
+	        this.aiPlanPreset = source["aiPlanPreset"];
+	        this.aiQuota5hBudgetUsd = source["aiQuota5hBudgetUsd"];
+	        this.aiQuotaWeeklyBudgetUsd = source["aiQuotaWeeklyBudgetUsd"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -864,6 +1249,36 @@ export namespace types {
 	}
 	
 	
+	export class ProjectAIUsageSummary {
+	    projectPath: string;
+	    conversations: number;
+	    turns: number;
+	    inputTokens: number;
+	    cacheReadTokens: number;
+	    outputTokens: number;
+	    cacheHitPercent: number;
+	    estCostUsd: number;
+	    topModel: string;
+	    lastActive: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectAIUsageSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectPath = source["projectPath"];
+	        this.conversations = source["conversations"];
+	        this.turns = source["turns"];
+	        this.inputTokens = source["inputTokens"];
+	        this.cacheReadTokens = source["cacheReadTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.cacheHitPercent = source["cacheHitPercent"];
+	        this.estCostUsd = source["estCostUsd"];
+	        this.topModel = source["topModel"];
+	        this.lastActive = source["lastActive"];
+	    }
+	}
 	
 	export class ProjectArtifacts {
 	    projectPath: string;
