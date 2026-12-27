@@ -42,7 +42,7 @@ func TestStashesMergedBranchesPullSafeAndWorkingDiff(t *testing.T) {
 	if err != nil || len(merged) != 1 || merged[0] != "feature/merged" {
 		t.Fatalf("unexpected merged branches: %+v err=%v", merged, err)
 	}
-	if _, err := DeleteLocalBranch(ctx, work, "feature/merged", "rubikon02"); err != nil {
+	if _, err := DeleteLocalBranch(ctx, work, "feature/merged", "dev-user"); err != nil {
 		t.Fatalf("DeleteLocalBranch failed: %v", err)
 	}
 
@@ -64,7 +64,7 @@ func TestStashesMergedBranchesPullSafeAndWorkingDiff(t *testing.T) {
 	if err != nil || !strings.Contains(sDiff, "+line2") {
 		t.Fatalf("unexpected GetStashDiff: %q err=%v", sDiff, err)
 	}
-	if _, err := ApplyStash(ctx, work, stashes[0].Ref, true, "rubikon02"); err != nil {
+	if _, err := ApplyStash(ctx, work, stashes[0].Ref, true, "dev-user"); err != nil {
 		t.Fatalf("ApplyStash pop failed: %v", err)
 	}
 	runTestGit(t, work, "checkout", "--", "file.txt")
@@ -79,7 +79,7 @@ func TestStashesMergedBranchesPullSafeAndWorkingDiff(t *testing.T) {
 	runTestGit(t, work2, "commit", "-m", "remote commit")
 	runTestGit(t, work2, "push")
 
-	pulled, err := PullSafe(ctx, work, "rubikon02")
+	pulled, err := PullSafe(ctx, work, "dev-user")
 	if err != nil || pulled.BehindCount != 0 {
 		t.Fatalf("PullSafe failed: %v behind=%d", err, pulled.BehindCount)
 	}

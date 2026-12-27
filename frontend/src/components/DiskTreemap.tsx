@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Folder, FolderOpen, File, Sparkles, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  File,
+  Folder,
+  FolderOpen,
+  PanelRightOpen,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { types } from "../../wailsjs/go/models";
 import { cn, formatBytes, formatNumber } from "../lib/utils";
 import { Badge, Button } from "./ui/primitives";
@@ -118,6 +127,7 @@ interface DiskTreemapProps {
   onOpenFolder: (path: string) => void;
   onCleanArtifact?: (node: types.DirNode) => void;
   onClickProjectNode?: (node: types.DirNode) => void;
+  onOpenProjectDetails?: (node: types.DirNode) => void;
 }
 
 export function DiskTreemap({
@@ -126,6 +136,7 @@ export function DiskTreemap({
   onOpenFolder,
   onCleanArtifact,
   onClickProjectNode,
+  onOpenProjectDetails,
 }: DiskTreemapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 700, height: 270 });
@@ -290,23 +301,36 @@ export function DiskTreemap({
       </div>
 
       {/* Synchronized Folder Tree */}
-      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] divide-y divide-[var(--border-subtle)] max-h-72 overflow-y-auto">
-        {children.length === 0 ? (
-          <div className="p-3 text-xs text-[var(--text-muted)]">Folder contains only direct files.</div>
-        ) : (
-          children.map((child) => (
-            <FolderTreeRow
-              key={child.path + child.name}
-              node={child}
-              depth={0}
-              parentBytes={totalBytes}
-              expanded={expanded}
-              onToggle={(p) => setExpanded((prev) => ({ ...prev, [p]: !prev[p] }))}
-              onOpenFolder={onOpenFolder}
-              onCleanArtifact={onCleanArtifact}
-            />
-          ))
-        )}
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-2.5 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <span className="flex-1 min-w-0 pl-1">Name</span>
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="hidden sm:block w-32 text-right pr-1">Share</span>
+            <span className="w-20 text-right">Size</span>
+            <span className={cn("text-right", onOpenProjectDetails ? "w-[80px]" : "w-[52px]")}>
+              Actions
+            </span>
+          </div>
+        </div>
+        <div className="divide-y divide-[var(--border-subtle)] max-h-72 overflow-y-auto">
+          {children.length === 0 ? (
+            <div className="p-3 text-xs text-[var(--text-muted)]">Folder contains only direct files.</div>
+          ) : (
+            children.map((child) => (
+              <FolderTreeRow
+                key={child.path + child.name}
+                node={child}
+                depth={0}
+                parentBytes={totalBytes}
+                expanded={expanded}
+                onToggle={(p) => setExpanded((prev) => ({ ...prev, [p]: !prev[p] }))}
+                onOpenFolder={onOpenFolder}
+                onCleanArtifact={onCleanArtifact}
+                onOpenProjectDetails={onOpenProjectDetails}
+              />
+            ))
+          )}
+        </div>
       </div>
     </div>
   );
@@ -320,6 +344,7 @@ function FolderTreeRow({
   onToggle,
   onOpenFolder,
   onCleanArtifact,
+  onOpenProjectDetails,
 }: {
   node: types.DirNode;
   depth: number;
@@ -328,6 +353,7 @@ function FolderTreeRow({
   onToggle: (path: string) => void;
   onOpenFolder: (path: string) => void;
   onCleanArtifact?: (node: types.DirNode) => void;
+  onOpenProjectDetails?: (node: types.DirNode) => void;
 }) {
   const hasKids = !node.isSynthetic && (node.children?.length || 0) > 0;
   const isOpen = Boolean(expanded[node.path]);
@@ -336,7 +362,7 @@ function FolderTreeRow({
   return (
     <>
       <div
-        className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs hover:bg-[var(--bg-elevated)]/70 group"
+        className="flex items-center justify-between gap-3 px-2.5 py-1.5 text-xs hover:bg-[var(--bg-elevated)]/70"
         style={{ paddingLeft: `${10 + depth * 16}px` }}
       >
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -364,7 +390,7 @@ function FolderTreeRow({
 
           <span className="truncate font-medium text-[var(--text-primary)]">{node.name}</span>
           {node.isArtifact && (
-            <Badge tone="amber" className="text-[10px] py-0">
+            <Badge tone="amber" className="text-[10px] py-0 shrink-0">
               <Sparkles className="h-2.5 w-2.5" />
               {node.artifactKind}
             </Badge>
@@ -372,7 +398,7 @@ function FolderTreeRow({
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
-          <div className="hidden sm:flex items-center gap-1.5 w-28">
+          <div className="hidden sm:flex items-center gap-2 w-32 shrink-0">
             <div className="flex-1 h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
               <div
                 className={cn(
@@ -382,37 +408,63 @@ function FolderTreeRow({
                 style={{ width: `${Math.min(100, Math.max(2, pct))}%` }}
               />
             </div>
-            <span className="w-9 text-right text-[10px] tabular-nums text-[var(--text-muted)]">
+            <span className="w-9 text-right text-[10px] tabular-nums text-[var(--text-muted)] shrink-0">
               {pct.toFixed(0)}%
             </span>
           </div>
 
-          <span className="w-20 text-right font-medium tabular-nums text-[var(--text-primary)]">
+          <span className="w-20 text-right font-medium tabular-nums text-[var(--text-primary)] shrink-0">
             {formatBytes(node.bytes)}
           </span>
 
-          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-            {!node.isSynthetic && (
+          <div
+            className={cn(
+              "flex items-center justify-end gap-1 shrink-0",
+              onOpenProjectDetails ? "w-[80px]" : "w-[52px]"
+            )}
+          >
+            {onOpenProjectDetails && (
+              depth === 0 && !node.isSynthetic ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6 text-[var(--text-muted)] hover:text-sky-500"
+                  onClick={() => onOpenProjectDetails(node)}
+                  title="Open project details"
+                >
+                  <PanelRightOpen className="h-3 w-3" />
+                </Button>
+              ) : (
+                <span className="h-6 w-6 inline-block shrink-0" />
+              )
+            )}
+
+            {!node.isSynthetic ? (
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-6 w-6"
+                className="h-6 w-6 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 onClick={() => onOpenFolder(node.path)}
                 title="Open in Explorer"
               >
                 <FolderOpen className="h-3 w-3" />
               </Button>
+            ) : (
+              <span className="h-6 w-6 inline-block shrink-0" />
             )}
-            {node.isArtifact && onCleanArtifact && (
+
+            {node.isArtifact && onCleanArtifact ? (
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-6 w-6 text-rose-500 hover:text-rose-400"
+                className="h-6 w-6 text-rose-500/80 hover:text-rose-400 hover:bg-rose-500/10"
                 onClick={() => onCleanArtifact(node)}
                 title="Delete artifact folder"
               >
                 <Trash2 className="h-3 w-3" />
               </Button>
+            ) : (
+              <span className="h-6 w-6 inline-block shrink-0" />
             )}
           </div>
         </div>
@@ -429,6 +481,7 @@ function FolderTreeRow({
             onToggle={onToggle}
             onOpenFolder={onOpenFolder}
             onCleanArtifact={onCleanArtifact}
+            onOpenProjectDetails={onOpenProjectDetails}
           />
         ))}
     </>

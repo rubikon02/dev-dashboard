@@ -15,6 +15,7 @@ export namespace types {
 	    topModel: string;
 	    lastActive: string;
 	    isSubagent: boolean;
+	    isOrchestrator: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new AIConversationSummary(source);
@@ -36,6 +37,7 @@ export namespace types {
 	        this.topModel = source["topModel"];
 	        this.lastActive = source["lastActive"];
 	        this.isSubagent = source["isSubagent"];
+	        this.isOrchestrator = source["isOrchestrator"];
 	    }
 	}
 	export class AIDailyUsage {
@@ -58,6 +60,74 @@ export namespace types {
 	        this.cacheReadTokens = source["cacheReadTokens"];
 	        this.outputTokens = source["outputTokens"];
 	        this.estCostUsd = source["estCostUsd"];
+	    }
+	}
+	export class AIEffortBreakdown {
+	    modelId: string;
+	    effort: string;
+	    effortLabel: string;
+	    turns: number;
+	    inputTokens: number;
+	    cacheReadTokens: number;
+	    outputTokens: number;
+	    estCostUsd: number;
+	    shareOfFamilyPercent: number;
+	    shareOfTotalPercent: number;
+	    avgOutputPerTurn: number;
+	    inputRatePerM: number;
+	    cacheRatePerM: number;
+	    outputRatePerM: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AIEffortBreakdown(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.modelId = source["modelId"];
+	        this.effort = source["effort"];
+	        this.effortLabel = source["effortLabel"];
+	        this.turns = source["turns"];
+	        this.inputTokens = source["inputTokens"];
+	        this.cacheReadTokens = source["cacheReadTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.estCostUsd = source["estCostUsd"];
+	        this.shareOfFamilyPercent = source["shareOfFamilyPercent"];
+	        this.shareOfTotalPercent = source["shareOfTotalPercent"];
+	        this.avgOutputPerTurn = source["avgOutputPerTurn"];
+	        this.inputRatePerM = source["inputRatePerM"];
+	        this.cacheRatePerM = source["cacheRatePerM"];
+	        this.outputRatePerM = source["outputRatePerM"];
+	    }
+	}
+	export class AILocalSummary {
+	    conversations: number;
+	    turns: number;
+	    inputTokens: number;
+	    cacheReadTokens: number;
+	    outputTokens: number;
+	    reasoningTokens: number;
+	    cloudEquivalentUsd: number;
+	    cloudEquivalentLocal: number;
+	    topModel: string;
+	    sources: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AILocalSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.conversations = source["conversations"];
+	        this.turns = source["turns"];
+	        this.inputTokens = source["inputTokens"];
+	        this.cacheReadTokens = source["cacheReadTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.reasoningTokens = source["reasoningTokens"];
+	        this.cloudEquivalentUsd = source["cloudEquivalentUsd"];
+	        this.cloudEquivalentLocal = source["cloudEquivalentLocal"];
+	        this.topModel = source["topModel"];
+	        this.sources = source["sources"];
 	    }
 	}
 	export class AIModelBreakdown {
@@ -102,6 +172,58 @@ export namespace types {
 	        this.outputRatePerM = source["outputRatePerM"];
 	    }
 	}
+	export class AIModelFamilyGroup {
+	    family: string;
+	    source: string;
+	    isLocal: boolean;
+	    turns: number;
+	    inputTokens: number;
+	    cacheReadTokens: number;
+	    outputTokens: number;
+	    estCostUsd: number;
+	    sharePercent: number;
+	    avgOutputPerTurn: number;
+	    color: string;
+	    efforts: AIEffortBreakdown[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AIModelFamilyGroup(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.family = source["family"];
+	        this.source = source["source"];
+	        this.isLocal = source["isLocal"];
+	        this.turns = source["turns"];
+	        this.inputTokens = source["inputTokens"];
+	        this.cacheReadTokens = source["cacheReadTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.estCostUsd = source["estCostUsd"];
+	        this.sharePercent = source["sharePercent"];
+	        this.avgOutputPerTurn = source["avgOutputPerTurn"];
+	        this.color = source["color"];
+	        this.efforts = this.convertValues(source["efforts"], AIEffortBreakdown);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class AIModelOption {
 	    id: string;
 	    label: string;
@@ -127,6 +249,90 @@ export namespace types {
 	        this.outputRatePerM = source["outputRatePerM"];
 	        this.effortFactor = source["effortFactor"];
 	    }
+	}
+	export class AIOrchestratorRoleItem {
+	    family: string;
+	    effort: string;
+	    effortLabel: string;
+	    label: string;
+	    turns: number;
+	    inputTokens: number;
+	    cacheReadTokens: number;
+	    outputTokens: number;
+	    estCostUsd: number;
+	    shareOfRolePct: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AIOrchestratorRoleItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.family = source["family"];
+	        this.effort = source["effort"];
+	        this.effortLabel = source["effortLabel"];
+	        this.label = source["label"];
+	        this.turns = source["turns"];
+	        this.inputTokens = source["inputTokens"];
+	        this.cacheReadTokens = source["cacheReadTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.estCostUsd = source["estCostUsd"];
+	        this.shareOfRolePct = source["shareOfRolePct"];
+	    }
+	}
+	export class AIOrchestratorStats {
+	    conversations: number;
+	    totalTurns: number;
+	    plannerTurns: number;
+	    executorTurns: number;
+	    plannerCostUsd: number;
+	    executorCostUsd: number;
+	    totalCostUsd: number;
+	    estimatedSavedUsd: number;
+	    shareOfCloudPercent: number;
+	    plannerModels: string[];
+	    executorModels: string[];
+	    plannerBreakdown: AIOrchestratorRoleItem[];
+	    executorBreakdown: AIOrchestratorRoleItem[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AIOrchestratorStats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.conversations = source["conversations"];
+	        this.totalTurns = source["totalTurns"];
+	        this.plannerTurns = source["plannerTurns"];
+	        this.executorTurns = source["executorTurns"];
+	        this.plannerCostUsd = source["plannerCostUsd"];
+	        this.executorCostUsd = source["executorCostUsd"];
+	        this.totalCostUsd = source["totalCostUsd"];
+	        this.estimatedSavedUsd = source["estimatedSavedUsd"];
+	        this.shareOfCloudPercent = source["shareOfCloudPercent"];
+	        this.plannerModels = source["plannerModels"];
+	        this.executorModels = source["executorModels"];
+	        this.plannerBreakdown = this.convertValues(source["plannerBreakdown"], AIOrchestratorRoleItem);
+	        this.executorBreakdown = this.convertValues(source["executorBreakdown"], AIOrchestratorRoleItem);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class AIProjectUsage {
 	    projectName: string;
@@ -211,6 +417,9 @@ export namespace types {
 	    hitCap: boolean;
 	    nextDropInMinutes?: number;
 	    nextDropUsd?: number;
+	    resetInMinutes?: number;
+	    resetAtIso?: string;
+	    cycleSynced?: boolean;
 	    topDrivers: AIWindowDriver[];
 	
 	    static createFrom(source: any = {}) {
@@ -233,6 +442,9 @@ export namespace types {
 	        this.hitCap = source["hitCap"];
 	        this.nextDropInMinutes = source["nextDropInMinutes"];
 	        this.nextDropUsd = source["nextDropUsd"];
+	        this.resetInMinutes = source["resetInMinutes"];
+	        this.resetAtIso = source["resetAtIso"];
+	        this.cycleSynced = source["cycleSynced"];
 	        this.topDrivers = this.convertValues(source["topDrivers"], AIWindowDriver);
 	    }
 	
@@ -284,6 +496,40 @@ export namespace types {
 	        this.projectedWeeklyPercent = source["projectedWeeklyPercent"];
 	    }
 	}
+	export class AISubscriptionROI {
+	    planLabel: string;
+	    monthlyPrice: number;
+	    currency: string;
+	    exchangeRateToUsd: number;
+	    monthlyPriceUsd: number;
+	    antigravity30dUsd: number;
+	    antigravity30dLocal: number;
+	    valueMultiplier: number;
+	    localAi30dUsd: number;
+	    localAi30dLocal: number;
+	    combined30dUsd: number;
+	    combinedMultiplier: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AISubscriptionROI(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.planLabel = source["planLabel"];
+	        this.monthlyPrice = source["monthlyPrice"];
+	        this.currency = source["currency"];
+	        this.exchangeRateToUsd = source["exchangeRateToUsd"];
+	        this.monthlyPriceUsd = source["monthlyPriceUsd"];
+	        this.antigravity30dUsd = source["antigravity30dUsd"];
+	        this.antigravity30dLocal = source["antigravity30dLocal"];
+	        this.valueMultiplier = source["valueMultiplier"];
+	        this.localAi30dUsd = source["localAi30dUsd"];
+	        this.localAi30dLocal = source["localAi30dLocal"];
+	        this.combined30dUsd = source["combined30dUsd"];
+	        this.combinedMultiplier = source["combinedMultiplier"];
+	    }
+	}
 	export class AIUsageReport {
 	    days: number;
 	    sourceFilter: string;
@@ -311,6 +557,10 @@ export namespace types {
 	    avgWeeklyPercent: number;
 	    projects: AIProjectUsage[];
 	    models: AIModelBreakdown[];
+	    modelFamilies: AIModelFamilyGroup[];
+	    orchestrator: AIOrchestratorStats;
+	    localAi: AILocalSummary;
+	    roi: AISubscriptionROI;
 	    daily: AIDailyUsage[];
 	    windows5h: AIQuotaWindow[];
 	    weeks: AIQuotaWindow[];
@@ -351,6 +601,10 @@ export namespace types {
 	        this.avgWeeklyPercent = source["avgWeeklyPercent"];
 	        this.projects = this.convertValues(source["projects"], AIProjectUsage);
 	        this.models = this.convertValues(source["models"], AIModelBreakdown);
+	        this.modelFamilies = this.convertValues(source["modelFamilies"], AIModelFamilyGroup);
+	        this.orchestrator = this.convertValues(source["orchestrator"], AIOrchestratorStats);
+	        this.localAi = this.convertValues(source["localAi"], AILocalSummary);
+	        this.roi = this.convertValues(source["roi"], AISubscriptionROI);
 	        this.daily = this.convertValues(source["daily"], AIDailyUsage);
 	        this.windows5h = this.convertValues(source["windows5h"], AIQuotaWindow);
 	        this.weeks = this.convertValues(source["weeks"], AIQuotaWindow);
@@ -533,6 +787,42 @@ export namespace types {
 		    return a;
 		}
 	}
+	export class ProjectMetadata {
+	    category?: string;
+	    semester?: number;
+	    subject?: string;
+	    sidebarCleaned?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectMetadata(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.category = source["category"];
+	        this.semester = source["semester"];
+	        this.subject = source["subject"];
+	        this.sidebarCleaned = source["sidebarCleaned"];
+	    }
+	}
+	export class CategoryDef {
+	    id: string;
+	    label: string;
+	    color: string;
+	    icon: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CategoryDef(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.color = source["color"];
+	        this.icon = source["icon"];
+	    }
+	}
 	export class CleanupRecord {
 	    timestamp: string;
 	    projectName: string;
@@ -592,6 +882,20 @@ export namespace types {
 	    aiPlanPreset: string;
 	    aiQuota5hBudgetUsd: number;
 	    aiQuotaWeeklyBudgetUsd: number;
+	    aiSubscriptionLabel: string;
+	    aiSubscriptionPrice: number;
+	    aiSubscriptionCurrency: string;
+	    aiExchangeRateToUsd: number;
+	    aiQuota5hResetIso?: string;
+	    aiQuotaWeeklyResetIso?: string;
+	    categories: CategoryDef[];
+	    projectMeta: Record<string, ProjectMetadata>;
+	    repoMeta: Record<string, ProjectMetadata>;
+	    universityLabel: string;
+	    universityTag: string;
+	    preferredAiCli: string;
+	    customAiCliCommand: string;
+	    readmePromptTemplate: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppConfig(source);
@@ -617,6 +921,20 @@ export namespace types {
 	        this.aiPlanPreset = source["aiPlanPreset"];
 	        this.aiQuota5hBudgetUsd = source["aiQuota5hBudgetUsd"];
 	        this.aiQuotaWeeklyBudgetUsd = source["aiQuotaWeeklyBudgetUsd"];
+	        this.aiSubscriptionLabel = source["aiSubscriptionLabel"];
+	        this.aiSubscriptionPrice = source["aiSubscriptionPrice"];
+	        this.aiSubscriptionCurrency = source["aiSubscriptionCurrency"];
+	        this.aiExchangeRateToUsd = source["aiExchangeRateToUsd"];
+	        this.aiQuota5hResetIso = source["aiQuota5hResetIso"];
+	        this.aiQuotaWeeklyResetIso = source["aiQuotaWeeklyResetIso"];
+	        this.categories = this.convertValues(source["categories"], CategoryDef);
+	        this.projectMeta = this.convertValues(source["projectMeta"], ProjectMetadata, true);
+	        this.repoMeta = this.convertValues(source["repoMeta"], ProjectMetadata, true);
+	        this.universityLabel = source["universityLabel"];
+	        this.universityTag = source["universityTag"];
+	        this.preferredAiCli = source["preferredAiCli"];
+	        this.customAiCliCommand = source["customAiCliCommand"];
+	        this.readmePromptTemplate = source["readmePromptTemplate"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -717,6 +1035,23 @@ export namespace types {
 	        this.lastAuthor = source["lastAuthor"];
 	    }
 	}
+	export class BulkActionResult {
+	    succeeded: number;
+	    failed: number;
+	    errors: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new BulkActionResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.succeeded = source["succeeded"];
+	        this.failed = source["failed"];
+	        this.errors = source["errors"];
+	    }
+	}
+	
 	
 	export class LooseFile {
 	    name: string;
@@ -932,6 +1267,11 @@ export namespace types {
 	    relatedProjectPaths?: string[];
 	    recommendedIde: string;
 	    diskTree?: DirNode;
+	    category?: string;
+	    semester?: number;
+	    subject?: string;
+	    hasReadme: boolean;
+	    sidebarCleaned?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Project(source);
@@ -966,6 +1306,11 @@ export namespace types {
 	        this.relatedProjectPaths = source["relatedProjectPaths"];
 	        this.recommendedIde = source["recommendedIde"];
 	        this.diskTree = this.convertValues(source["diskTree"], DirNode);
+	        this.category = source["category"];
+	        this.semester = source["semester"];
+	        this.subject = source["subject"];
+	        this.hasReadme = source["hasReadme"];
+	        this.sidebarCleaned = source["sidebarCleaned"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1111,10 +1456,79 @@ export namespace types {
 		}
 	}
 	
+	export class ToolStatus {
+	    id: string;
+	    name: string;
+	    kind: string;
+	    installed: boolean;
+	    ready: boolean;
+	    path?: string;
+	    version?: string;
+	    account?: string;
+	    scopes: string[];
+	    detail?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ToolStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.kind = source["kind"];
+	        this.installed = source["installed"];
+	        this.ready = source["ready"];
+	        this.path = source["path"];
+	        this.version = source["version"];
+	        this.account = source["account"];
+	        this.scopes = source["scopes"];
+	        this.detail = source["detail"];
+	    }
+	}
+	export class EnvironmentStatus {
+	    tools: ToolStatus[];
+	    activeAiCli: string;
+	    githubReady: boolean;
+	    githubUser?: string;
+	    githubHasRepoScope: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new EnvironmentStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tools = this.convertValues(source["tools"], ToolStatus);
+	        this.activeAiCli = source["activeAiCli"];
+	        this.githubReady = source["githubReady"];
+	        this.githubUser = source["githubUser"];
+	        this.githubHasRepoScope = source["githubHasRepoScope"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class GitHubRepo {
 	    name: string;
 	    fullName: string;
 	    description: string;
+	    homepageUrl: string;
 	    url: string;
 	    sshUrl: string;
 	    isPrivate: boolean;
@@ -1122,7 +1536,19 @@ export namespace types {
 	    pushedAt: string;
 	    diskUsageKb: number;
 	    primaryLanguage: string;
+	    topics: string[];
+	    hasReadme: boolean;
+	    hasIssues: boolean;
+	    hasProjects: boolean;
+	    hasWiki: boolean;
+	    hasDiscussions: boolean;
 	    clonedLocalPath?: string;
+	    category?: string;
+	    semester?: number;
+	    subject?: string;
+	    sidebarCleaned?: boolean;
+	    healthScore: number;
+	    missingItems: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new GitHubRepo(source);
@@ -1133,6 +1559,7 @@ export namespace types {
 	        this.name = source["name"];
 	        this.fullName = source["fullName"];
 	        this.description = source["description"];
+	        this.homepageUrl = source["homepageUrl"];
 	        this.url = source["url"];
 	        this.sshUrl = source["sshUrl"];
 	        this.isPrivate = source["isPrivate"];
@@ -1140,7 +1567,51 @@ export namespace types {
 	        this.pushedAt = source["pushedAt"];
 	        this.diskUsageKb = source["diskUsageKb"];
 	        this.primaryLanguage = source["primaryLanguage"];
+	        this.topics = source["topics"];
+	        this.hasReadme = source["hasReadme"];
+	        this.hasIssues = source["hasIssues"];
+	        this.hasProjects = source["hasProjects"];
+	        this.hasWiki = source["hasWiki"];
+	        this.hasDiscussions = source["hasDiscussions"];
 	        this.clonedLocalPath = source["clonedLocalPath"];
+	        this.category = source["category"];
+	        this.semester = source["semester"];
+	        this.subject = source["subject"];
+	        this.sidebarCleaned = source["sidebarCleaned"];
+	        this.healthScore = source["healthScore"];
+	        this.missingItems = source["missingItems"];
+	    }
+	}
+	export class GitHubRepoUpdate {
+	    fullName: string;
+	    description?: string;
+	    homepageUrl?: string;
+	    topics: string[];
+	    updateTopics: boolean;
+	    hasIssues?: boolean;
+	    hasProjects?: boolean;
+	    hasWiki?: boolean;
+	    hasDiscussions?: boolean;
+	    isPrivate?: boolean;
+	    isArchived?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitHubRepoUpdate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.fullName = source["fullName"];
+	        this.description = source["description"];
+	        this.homepageUrl = source["homepageUrl"];
+	        this.topics = source["topics"];
+	        this.updateTopics = source["updateTopics"];
+	        this.hasIssues = source["hasIssues"];
+	        this.hasProjects = source["hasProjects"];
+	        this.hasWiki = source["hasWiki"];
+	        this.hasDiscussions = source["hasDiscussions"];
+	        this.isPrivate = source["isPrivate"];
+	        this.isArchived = source["isArchived"];
 	    }
 	}
 	
@@ -1233,6 +1704,14 @@ export namespace types {
 	    pid: number;
 	    processName: string;
 	    url: string;
+	    kind: string;
+	    httpStatus?: number;
+	    contentType?: string;
+	    pageTitle?: string;
+	    projectName?: string;
+	    projectPath?: string;
+	    executable?: string;
+	    commandLine?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ListeningPort(source);
@@ -1245,6 +1724,14 @@ export namespace types {
 	        this.pid = source["pid"];
 	        this.processName = source["processName"];
 	        this.url = source["url"];
+	        this.kind = source["kind"];
+	        this.httpStatus = source["httpStatus"];
+	        this.contentType = source["contentType"];
+	        this.pageTitle = source["pageTitle"];
+	        this.projectName = source["projectName"];
+	        this.projectPath = source["projectPath"];
+	        this.executable = source["executable"];
+	        this.commandLine = source["commandLine"];
 	    }
 	}
 	
@@ -1342,6 +1829,123 @@ export namespace types {
 	    }
 	}
 	
+	export class ProjectSuggestion {
+	    key: string;
+	    name: string;
+	    localPath?: string;
+	    githubFullName?: string;
+	    suggestedCategory: string;
+	    suggestedSemester?: number;
+	    suggestedSubject?: string;
+	    suggestedDescription?: string;
+	    suggestedTopics: string[];
+	    reason: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectSuggestion(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.name = source["name"];
+	        this.localPath = source["localPath"];
+	        this.githubFullName = source["githubFullName"];
+	        this.suggestedCategory = source["suggestedCategory"];
+	        this.suggestedSemester = source["suggestedSemester"];
+	        this.suggestedSubject = source["suggestedSubject"];
+	        this.suggestedDescription = source["suggestedDescription"];
+	        this.suggestedTopics = source["suggestedTopics"];
+	        this.reason = source["reason"];
+	    }
+	}
+	export class PublishRepoOptions {
+	    projectPath: string;
+	    repoName: string;
+	    isPrivate: boolean;
+	    description: string;
+	    topics: string[];
+	    disableWiki: boolean;
+	    disableProjects: boolean;
+	    disableIssues: boolean;
+	    generateGitignore: boolean;
+	    readmeContent: string;
+	    category: string;
+	    semester: number;
+	    subject: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PublishRepoOptions(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectPath = source["projectPath"];
+	        this.repoName = source["repoName"];
+	        this.isPrivate = source["isPrivate"];
+	        this.description = source["description"];
+	        this.topics = source["topics"];
+	        this.disableWiki = source["disableWiki"];
+	        this.disableProjects = source["disableProjects"];
+	        this.disableIssues = source["disableIssues"];
+	        this.generateGitignore = source["generateGitignore"];
+	        this.readmeContent = source["readmeContent"];
+	        this.category = source["category"];
+	        this.semester = source["semester"];
+	        this.subject = source["subject"];
+	    }
+	}
+	export class ReadmeGenerateRequest {
+	    projectPath?: string;
+	    githubFullName?: string;
+	    mode: string;
+	    aiCli?: string;
+	    customPrompt?: string;
+	    category?: string;
+	    semester?: number;
+	    subject?: string;
+	    description?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ReadmeGenerateRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectPath = source["projectPath"];
+	        this.githubFullName = source["githubFullName"];
+	        this.mode = source["mode"];
+	        this.aiCli = source["aiCli"];
+	        this.customPrompt = source["customPrompt"];
+	        this.category = source["category"];
+	        this.semester = source["semester"];
+	        this.subject = source["subject"];
+	        this.description = source["description"];
+	    }
+	}
+	export class ReadmeGenerateResult {
+	    content: string;
+	    existing?: string;
+	    usedMode: string;
+	    usedTool?: string;
+	    promptUsed?: string;
+	    warning?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ReadmeGenerateResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.content = source["content"];
+	        this.existing = source["existing"];
+	        this.usedMode = source["usedMode"];
+	        this.usedTool = source["usedTool"];
+	        this.promptUsed = source["promptUsed"];
+	        this.warning = source["warning"];
+	    }
+	}
+	
 	export class RunnableScript {
 	    id: string;
 	    name: string;
@@ -1410,6 +2014,39 @@ export namespace types {
 	        this.branch = source["branch"];
 	        this.message = source["message"];
 	        this.date = source["date"];
+	    }
+	}
+	
+	export class UpdateInfo {
+	    currentVersion: string;
+	    latestVersion: string;
+	    hasUpdate: boolean;
+	    releaseUrl?: string;
+	    releaseNotes?: string;
+	    assetName?: string;
+	    assetUrl?: string;
+	    assetSize?: number;
+	    publishedAt?: string;
+	    canSelfUpdate: boolean;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.currentVersion = source["currentVersion"];
+	        this.latestVersion = source["latestVersion"];
+	        this.hasUpdate = source["hasUpdate"];
+	        this.releaseUrl = source["releaseUrl"];
+	        this.releaseNotes = source["releaseNotes"];
+	        this.assetName = source["assetName"];
+	        this.assetUrl = source["assetUrl"];
+	        this.assetSize = source["assetSize"];
+	        this.publishedAt = source["publishedAt"];
+	        this.canSelfUpdate = source["canSelfUpdate"];
+	        this.error = source["error"];
 	    }
 	}
 	export class WorkingChange {

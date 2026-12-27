@@ -11,6 +11,7 @@ import {
   Eye,
   EyeOff,
   FileCode2,
+  FileText,
   FolderGit2,
   FolderOpen,
   GitBranch,
@@ -44,6 +45,12 @@ import {
 } from "../../wailsjs/go/main/App";
 import { types } from "../../wailsjs/go/models";
 import {
+  CATEGORY_COLOR_CLASSES,
+  getCategories,
+  normalizeRemoteKeyClient,
+  SEMESTERS,
+} from "../lib/categories";
+import {
   cn,
   DrawerTab,
   formatBytes,
@@ -54,7 +61,9 @@ import {
   ideDisplayName,
 } from "../lib/utils";
 import { DiskTreemap } from "./DiskTreemap";
-import { Badge, Button, Checkbox, Input, Switch } from "./ui/primitives";
+import { Badge, Button, Checkbox, Input } from "./ui/primitives";
+import { DeleteModeSwitch } from "./ui/DeleteModeSwitch";
+import { ToolIcon } from "./ui/ToolIcon";
 
 interface ProjectDrawerProps {
   project: types.Project | null;
@@ -65,6 +74,7 @@ interface ProjectDrawerProps {
   onSelectRelatedProject: (p: types.Project) => void;
   onClose: () => void;
   detectedIDEs: types.DetectedIDE[];
+  config: types.AppConfig | null;
   runningProc: types.RunningProcessInfo | null;
   onOpenTool: (projectPath: string, toolID: string) => void;
   onOpenFolder: (path: string) => void;
@@ -83,6 +93,9 @@ interface ProjectDrawerProps {
   onCleanPaths: (projectPath: string, paths: string[], useRecycleBin: boolean) => Promise<number>;
   onDeleteProject: (projectPath: string, useRecycleBin: boolean) => Promise<void>;
   onSaveMeta: (projectPath: string, note: string, tags: string[]) => Promise<void>;
+  onSaveOrganization: (projectPath: string, remoteKey: string, meta: types.ProjectMetadata) => Promise<void>;
+  onOpenPublish: (project: types.Project) => void;
+  onOpenReadme: (project: types.Project) => void;
   onToggleHidden: (projectPath: string) => Promise<void>;
   onToggleContainer: (projectPath: string) => Promise<void>;
   onOpenAIUsage: () => void;
@@ -97,6 +110,7 @@ export function ProjectDrawer({
   onSelectRelatedProject,
   onClose,
   detectedIDEs,
+  config,
   runningProc,
   onOpenTool,
   onOpenFolder,
@@ -115,6 +129,9 @@ export function ProjectDrawer({
   onCleanPaths,
   onDeleteProject,
   onSaveMeta,
+  onSaveOrganization,
+  onOpenPublish,
+  onOpenReadme,
   onToggleHidden,
   onToggleContainer,
   onOpenAIUsage,
@@ -157,6 +174,9 @@ export function ProjectDrawer({
   // Overview meta
   const [noteInput, setNoteInput] = useState("");
   const [tagsInput, setTagsInput] = useState("");
+  const [catInput, setCatInput] = useState("");
+  const [semInput, setSemInput] = useState(0);
+  const [subjInput, setSubjInput] = useState("");
 
   // Delete tab
   const [deleteRecycle, setDeleteRecycle] = useState(false);
@@ -167,6 +187,9 @@ export function ProjectDrawer({
     if (!project || !open) return;
     setNoteInput(project.note || "");
     setTagsInput((project.tags || []).join(", "));
+    setCatInput(project.category || "");
+    setSemInput(project.semester || 0);
+    setSubjInput(project.subject || "");
     setPublishName(project.name);
     setDeleteConfirmText("");
     setGitError("");
@@ -574,17 +597,18 @@ export function ProjectDrawer({
                   </h3>
                   <div className="flex flex-wrap gap-2">
                     <Button variant="primary" onClick={() => onOpenTool(project.path, project.recommendedIde || "antigravity-ide")}>
+                      <ToolIcon toolId={project.recommendedIde || "antigravity-ide"} className="h-4 w-4" />
                       Open Recommended ({ideDisplayName(project.recommendedIde || "antigravity-ide")})
                     </Button>
                     <Button onClick={() => onOpenTool(project.path, "explorer")}>
-                      <FolderOpen className="h-3.5 w-3.5" /> Explorer
+                      <ToolIcon toolId="explorer" className="h-4 w-4" /> Explorer
                     </Button>
                     <Button onClick={() => onOpenTool(project.path, "terminal")}>
-                      <Terminal className="h-3.5 w-3.5" /> Terminal
+                      <ToolIcon toolId="terminal" className="h-4 w-4" /> Terminal
                     </Button>
                     {project.unityVersion && (
                       <Button onClick={() => onOpenTool(project.path, "unity")}>
-                        <Sparkles className="h-3.5 w-3.5 text-violet-500" /> Unity {project.unityVersion}
+                        <ToolIcon toolId="unity" className="h-4 w-4" /> Unity {project.unityVersion}
                       </Button>
                     )}
                     {g?.webUrl && (
@@ -603,22 +627,77 @@ export function ProjectDrawer({
                           size="sm"
                           onClick={() => onOpenTool(project.path, ide.id)}
                         >
+                          <ToolIcon toolId={ide.id} className="h-3.5 w-3.5" />
                           {ide.name}
                         </Button>
                       ))}
                   </div>
                 </div>
 
-                {/* Notes & Tags */}
+                {/* Organization, Notes & Tags */}
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Notes & Tags
-                  </h3>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Organization & Metadata
+                    </h3>
+                    <div className="flex items-center gap-1.5">
+                      <Button size="sm" variant="outline" onClick={() => onOpenReadme(project)}>
+                        <FileText className="h-3 w-3 text-sky-500" />
+                        {project.hasReadme ? "Edit README" : "Generate README"}
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {getCategories(config).map((c) => {
+                      const active = catInput === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setCatInput(active ? "" : c.id)}
+                          className={cn(
+                            "rounded-md border px-2 py-0.5 text-[11px] font-medium cursor-pointer transition-colors",
+                            active
+                              ? CATEGORY_COLOR_CLASSES[c.color] || CATEGORY_COLOR_CLASSES.neutral
+                              : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+                          )}
+                        >
+                          {c.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {catInput === "studies" && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <select
+                        value={semInput}
+                        onChange={(e) => setSemInput(Number(e.target.value))}
+                        className="h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-xs"
+                      >
+                        <option value={0}>— Semester —</option>
+                        {SEMESTERS.map((s) => (
+                          <option key={s} value={s}>
+                            {config?.universityLabel ? `${config.universityLabel} ` : ""}Sem {s}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="sm:col-span-2">
+                        <Input
+                          value={subjInput}
+                          onChange={(e) => setSubjInput(e.target.value)}
+                          placeholder="Full subject name (e.g. Multimedialne i responsywne strony WWW)"
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <div className="space-y-2">
                     <Input
                       value={noteInput}
                       onChange={(e) => setNoteInput(e.target.value)}
-                      placeholder="Short note (e.g. 'AGH lab project - ggsn optimization')"
+                      placeholder="Short note (e.g. 'lab project - neural net optimization')"
                     />
                     <div className="flex gap-2">
                       <Input
@@ -628,16 +707,26 @@ export function ProjectDrawer({
                       />
                       <Button
                         variant="primary"
-                        onClick={() =>
-                          onSaveMeta(
+                        onClick={async () => {
+                          await onSaveOrganization(
+                            project.path,
+                            normalizeRemoteKeyClient(project.git?.normalizedRemote || ""),
+                            types.ProjectMetadata.createFrom({
+                              category: catInput,
+                              semester: catInput === "studies" ? semInput : 0,
+                              subject: catInput === "studies" ? subjInput.trim() : "",
+                              sidebarCleaned: Boolean(project.sidebarCleaned),
+                            })
+                          );
+                          await onSaveMeta(
                             project.path,
                             noteInput,
                             tagsInput
                               .split(",")
                               .map((s) => s.trim())
                               .filter(Boolean)
-                          )
-                        }
+                          );
+                        }}
                       >
                         Save
                       </Button>
@@ -694,6 +783,12 @@ export function ProjectDrawer({
                       Initialize Git locally or publish directly to your GitHub account.
                     </p>
                     <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="primary"
+                        onClick={() => onOpenPublish(project)}
+                      >
+                        <UploadCloud className="h-3.5 w-3.5" /> Publish to GitHub (Wizard)...
+                      </Button>
                       <Button
                         variant="default"
                         disabled={gitBusy}
@@ -792,13 +887,21 @@ export function ProjectDrawer({
                             variant="primary"
                             size="sm"
                             disabled={gitBusy}
+                            onClick={() => onOpenPublish(project)}
+                          >
+                            <UploadCloud className="h-3.5 w-3.5" /> Publish Wizard...
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={gitBusy}
                             onClick={() =>
                               runGitAction(() =>
                                 onPublishGitHub(project.path, publishName, publishPrivate)
                               )
                             }
                           >
-                            <UploadCloud className="h-3.5 w-3.5" /> Publish to GitHub
+                            Quick Publish
                           </Button>
                         </div>
                       </div>
@@ -1222,13 +1325,13 @@ export function ProjectDrawer({
                           Uses atomic rename + parallel Win32 background deletion (no UI freeze)
                         </div>
                       </div>
-                      <div className="flex items-center gap-3">
-                        <label className="flex items-center gap-2 text-xs cursor-pointer">
-                          <Switch checked={cleanRecycle} onCheckedChange={setCleanRecycle} />
-                          <span>Recycle Bin</span>
-                        </label>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <DeleteModeSwitch useRecycleBin={cleanRecycle} onChange={setCleanRecycle} />
                         <Button
-                          variant="danger"
+                          variant={cleanRecycle ? "default" : "danger"}
+                          className={cn(
+                            cleanRecycle && "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/25"
+                          )}
                           disabled={selectedCleanupList.length === 0}
                           onClick={() =>
                             onCleanPaths(
@@ -1238,7 +1341,8 @@ export function ProjectDrawer({
                             ).then(() => GetProjectArtifacts(project.path).then(setArtifactsData))
                           }
                         >
-                          <Trash2 className="h-3.5 w-3.5" /> Clean Selected
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {cleanRecycle ? "Move Selected to Bin" : "Delete Selected Permanently"}
                         </Button>
                       </div>
                     </div>
@@ -1308,9 +1412,9 @@ export function ProjectDrawer({
                     )}
 
                     <div className="rounded-xl border border-rose-500/35 bg-rose-500/5 p-4 space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="text-xs">
-                          <div className="font-semibold text-rose-500">
+                          <div className={cn("font-semibold", deleteRecycle ? "text-emerald-500" : "text-rose-500")}>
                             Delete local copy ({formatBytes(project.totalBytes)})
                           </div>
                           <div className="text-[var(--text-muted)]">
@@ -1319,10 +1423,7 @@ export function ProjectDrawer({
                               : "WARNING: Unpushed or unversioned work will be lost!"}
                           </div>
                         </div>
-                        <label className="flex items-center gap-2 text-xs cursor-pointer">
-                          <Switch checked={deleteRecycle} onCheckedChange={setDeleteRecycle} />
-                          <span>Send to Recycle Bin</span>
-                        </label>
+                        <DeleteModeSwitch useRecycleBin={deleteRecycle} onChange={setDeleteRecycle} />
                       </div>
 
                       {!isFullyBackedUp && (

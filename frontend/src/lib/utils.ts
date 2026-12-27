@@ -125,5 +125,6 @@ export type FilterPreset =
   | "stale"
   | "hidden";
 
+export type GroupByMode = "none" | "category" | "semester";
 export type AppView = "projects" | "disk" | "optimizer" | "activity" | "github" | "ai";
 export type DrawerTab = "overview" | "disk" | "git" | "run" | "env" | "cleanup" | "delete";

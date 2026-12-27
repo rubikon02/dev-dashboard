@@ -29,12 +29,12 @@ func runTestGit(t *testing.T, dir string, args ...string) string {
 }
 
 func TestParseRemoteURL(t *testing.T) {
-	_, web, host, owner, repo, owned := ParseRemoteURL("git@github.com:rubikon02/dev-dashboard.git", "rubikon02")
-	if host != "github" || owner != "rubikon02" || repo != "dev-dashboard" || !owned || web != "https://github.com/rubikon02/dev-dashboard" {
+	_, web, host, owner, repo, owned := ParseRemoteURL("git@github.com:dev-user/dev-dashboard.git", "dev-user")
+	if host != "github" || owner != "dev-user" || repo != "dev-dashboard" || !owned || web != "https://github.com/dev-user/dev-dashboard" {
 		t.Fatalf("unexpected github ssh parse: %s %s %s %s %v", web, host, owner, repo, owned)
 	}
-	_, web2, host2, _, _, owned2 := ParseRemoteURL("https://git@git.overleaf.com/6934899aee17e7a7a9093209", "rubikon02")
-	if host2 != "overleaf" || owned2 || web2 != "https://www.overleaf.com/project/6934899aee17e7a7a9093209" {
+	_, web2, host2, _, _, owned2 := ParseRemoteURL("https://git@git.overleaf.com/0123456789abcdef01234567", "dev-user")
+	if host2 != "overleaf" || owned2 || web2 != "https://www.overleaf.com/project/0123456789abcdef01234567" {
 		t.Fatalf("unexpected overleaf parse: %s %s %v", web2, host2, owned2)
 	}
 }
@@ -48,7 +48,7 @@ func TestInspectRepoCases(t *testing.T) {
 	if err := os.MkdirAll(noGit, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if info := InspectRepo(ctx, noGit, "rubikon02"); info.BackupStatus != types.BackupNoGit {
+	if info := InspectRepo(ctx, noGit, "dev-user"); info.BackupStatus != types.BackupNoGit {
 		t.Fatalf("expected BackupNoGit, got %s", info.BackupStatus)
 	}
 
@@ -63,7 +63,7 @@ func TestInspectRepoCases(t *testing.T) {
 	}
 	runTestGit(t, localOnly, "add", "-A")
 	runTestGit(t, localOnly, "commit", "-m", "init")
-	if info := InspectRepo(ctx, localOnly, "rubikon02"); info.BackupStatus != types.BackupLocalOnly {
+	if info := InspectRepo(ctx, localOnly, "dev-user"); info.BackupStatus != types.BackupLocalOnly {
 		t.Fatalf("expected BackupLocalOnly, got %s", info.BackupStatus)
 	}
 
@@ -85,7 +85,7 @@ func TestInspectRepoCases(t *testing.T) {
 	runTestGit(t, work, "push", "-u", "origin", "1-możliwość-rejestracji-na-wydarzenia")
 
 	// Should be fully backed up and preserve UTF-8 Polish branch name
-	info := InspectRepo(ctx, work, "rubikon02")
+	info := InspectRepo(ctx, work, "dev-user")
 	if info.BackupStatus != types.BackupBackedUp {
 		t.Fatalf("expected BackupBackedUp, got %s (issues=%v)", info.BackupStatus, info.BackupIssues)
 	}
@@ -98,7 +98,7 @@ func TestInspectRepoCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	runTestGit(t, work, "stash", "push", "-m", "wip")
-	info = InspectRepo(ctx, work, "rubikon02")
+	info = InspectRepo(ctx, work, "dev-user")
 	if info.BackupStatus != types.BackupNeedsPush || info.StashCount != 1 {
 		t.Fatalf("expected BackupNeedsPush with 1 stash, got %s stashes=%d", info.BackupStatus, info.StashCount)
 	}
@@ -112,7 +112,7 @@ func TestInspectRepoCases(t *testing.T) {
 	runTestGit(t, work, "add", "-A")
 	runTestGit(t, work, "commit", "-m", "side unpushed")
 	runTestGit(t, work, "checkout", "1-możliwość-rejestracji-na-wydarzenia")
-	info = InspectRepo(ctx, work, "rubikon02")
+	info = InspectRepo(ctx, work, "dev-user")
 	if info.BackupStatus != types.BackupNeedsPush || info.TotalUnpushedCommits != 1 {
 		t.Fatalf("expected BackupNeedsPush with 1 unpushed on side-branch, got %s unpushed=%d", info.BackupStatus, info.TotalUnpushedCommits)
 	}
@@ -129,7 +129,7 @@ func TestInspectRepoCases(t *testing.T) {
 	runTestGit(t, work2, "commit", "-m", "remote newer commit")
 	runTestGit(t, work2, "push", "-u", "origin", "master")
 
-	fetched, err := FetchSingle(ctx, work, "rubikon02")
+	fetched, err := FetchSingle(ctx, work, "dev-user")
 	if err != nil {
 		t.Fatalf("FetchSingle failed: %v", err)
 	}

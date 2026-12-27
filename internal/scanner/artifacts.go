@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
+	"dev-dashboard/internal/sysproc"
 	"dev-dashboard/internal/types"
 )
 
@@ -142,7 +142,7 @@ func scanGitIgnored(ctx context.Context, repoPath string) []types.ArtifactEntry 
 	defer cancel()
 
 	cmd := exec.CommandContext(cctx, "git", "-c", "core.quotepath=false", "-C", repoPath, "status", "--porcelain", "--ignored=matching", "--untracked-files=normal")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout

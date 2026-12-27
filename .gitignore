@@ -7,3 +7,4 @@ frontend/dist
 .env.*
 .devdash-trash-*
 *.log
+*.lnk

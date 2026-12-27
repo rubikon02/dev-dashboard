@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { Clock, FolderOpen, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Clock, FolderOpen, Sparkles, Trash2 } from "lucide-react";
 import { types } from "../../wailsjs/go/models";
-import { daysSince, formatBytes, formatNumber, formatRelativeTime } from "../lib/utils";
-import { Badge, Button, Checkbox, Switch } from "./ui/primitives";
+import { cn, daysSince, formatBytes, formatNumber, formatRelativeTime } from "../lib/utils";
+import { Badge, Button, Checkbox } from "./ui/primitives";
+import { DeleteModeSwitch } from "./ui/DeleteModeSwitch";
 
 interface SpaceOptimizerViewProps {
   projects: types.Project[];
@@ -17,6 +18,8 @@ interface FlatArtifact {
   staleDays: number;
 }
 
+type OptimizerSortKey = "size" | "age" | "files" | "name";
+
 export function SpaceOptimizerView({
   projects,
   onCleanPaths,
@@ -26,6 +29,17 @@ export function SpaceOptimizerView({
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [useRecycleBin, setUseRecycleBin] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sortBy, setSortBy] = useState<OptimizerSortKey>("size");
+  const [sortDesc, setSortDesc] = useState(true);
+
+  const toggleSort = (key: OptimizerSortKey) => {
+    if (sortBy === key) {
+      setSortDesc((d) => !d);
+    } else {
+      setSortBy(key);
+      setSortDesc(key !== "name");
+    }
+  };
 
   const items = useMemo<FlatArtifact[]>(() => {
     const out: FlatArtifact[] = [];
@@ -36,8 +50,24 @@ export function SpaceOptimizerView({
         out.push({ project: p, artifact: a, staleDays: d });
       }
     }
-    return out.sort((a, b) => b.artifact.bytes - a.artifact.bytes);
-  }, [projects]);
+    const dir = sortDesc ? -1 : 1;
+    return out.sort((a, b) => {
+      switch (sortBy) {
+        case "age":
+          return (a.staleDays - b.staleDays) * dir || b.artifact.bytes - a.artifact.bytes;
+        case "files":
+          return (a.artifact.files - b.artifact.files) * dir || b.artifact.bytes - a.artifact.bytes;
+        case "name":
+          return (
+            a.project.name.localeCompare(b.project.name) * dir ||
+            a.artifact.relPath.localeCompare(b.artifact.relPath) * dir
+          );
+        case "size":
+        default:
+          return (a.artifact.bytes - b.artifact.bytes) * dir;
+      }
+    });
+  }, [projects, sortBy, sortDesc]);
 
   const totalAvailable = useMemo(
     () => items.reduce((acc, it) => acc + (it.artifact.safeDefault ? it.artifact.bytes : 0), 0),
@@ -117,24 +147,72 @@ export function SpaceOptimizerView({
         </div>
       </div>
 
-      {/* Execute bar */}
+      {/* Execute & Sort bar */}
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="tabular-nums">
-          <span className="font-semibold">{selectedItems.length}</span> folder(s) selected ·{" "}
-          <span className="font-semibold text-amber-500">{formatBytes(selectedBytes)}</span> to free
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="tabular-nums">
+            <span className="font-semibold">{selectedItems.length}</span> folder(s) selected ·{" "}
+            <span className={cn("font-semibold", useRecycleBin ? "text-emerald-500" : "text-rose-500")}>
+              {formatBytes(selectedBytes)}
+            </span>{" "}
+            to free
+          </div>
+
+          <div className="h-4 w-px bg-[var(--border-subtle)] hidden sm:block" />
+
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] text-[var(--text-muted)] mr-0.5">Sort:</span>
+            {(
+              [
+                { key: "size", label: "Size" },
+                { key: "age", label: "Age (days)" },
+                { key: "files", label: "Files" },
+                { key: "name", label: "Project" },
+              ] as { key: OptimizerSortKey; label: string }[]
+            ).map((opt) => {
+              const active = sortBy === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => toggleSort(opt.key)}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap",
+                    active
+                      ? "bg-sky-500/15 border-sky-500/40 text-sky-600 dark:text-sky-300"
+                      : "bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  )}
+                >
+                  <span>{opt.label}</span>
+                  {active &&
+                    (sortDesc ? (
+                      <ArrowDown className="h-3 w-3 shrink-0" />
+                    ) : (
+                      <ArrowUp className="h-3 w-3 shrink-0" />
+                    ))}
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <Switch checked={useRecycleBin} onCheckedChange={setUseRecycleBin} />
-            <span>Recycle Bin</span>
-          </label>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <DeleteModeSwitch useRecycleBin={useRecycleBin} onChange={setUseRecycleBin} />
           <Button
-            variant="danger"
+            variant={useRecycleBin ? "default" : "danger"}
+            className={cn(
+              useRecycleBin &&
+                "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/25"
+            )}
             disabled={selectedItems.length === 0 || busy}
             onClick={handleBulkClean}
           >
             <Trash2 className="h-3.5 w-3.5" />
-            {busy ? "Starting cleanup..." : `Clean ${formatBytes(selectedBytes)}`}
+            {busy
+              ? "Starting cleanup..."
+              : useRecycleBin
+              ? `Move ${formatBytes(selectedBytes)} to Recycle Bin`
+              : `Delete ${formatBytes(selectedBytes)} Permanently`}
           </Button>
         </div>
       </div>
@@ -166,7 +244,9 @@ export function SpaceOptimizerView({
                       {artifact.relPath}
                     </span>
                     <Badge tone="neutral">{artifact.kind}</Badge>
-                    {staleDays >= 90 && <Badge tone="rose">{staleDays}d old</Badge>}
+                    <Badge tone={staleDays >= 90 ? "rose" : "neutral"} className="tabular-nums">
+                      {staleDays}d old
+                    </Badge>
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)] truncate">
                     {artifact.note} · Modified {formatRelativeTime(artifact.modTime)}

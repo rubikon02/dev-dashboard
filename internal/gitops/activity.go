@@ -12,9 +12,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
+	"dev-dashboard/internal/sysproc"
 	"dev-dashboard/internal/types"
 )
 
@@ -408,7 +408,7 @@ func fetchGitHubContributionDays(ctx context.Context, username string, days int)
 		username, from.Format(time.RFC3339), to.Format(time.RFC3339),
 	)
 	cmd := exec.CommandContext(cctx, ghPath, "api", "graphql", "-f", "query="+query)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {

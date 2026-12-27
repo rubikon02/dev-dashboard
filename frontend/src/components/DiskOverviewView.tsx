@@ -5,6 +5,7 @@ import {
   HardDrive,
   History,
   Layers,
+  PanelRightOpen,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
@@ -181,12 +182,18 @@ export function DiskOverviewView({
       {subTab === "treemap" && (
         <>
           {drilledProject && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" size="sm" onClick={() => setDrilledProject(null)}>
                 Back to Workspace Overview
               </Button>
+              <Button variant="primary" size="sm" onClick={() => onOpenDrawer(drilledProject, "overview")}>
+                <PanelRightOpen className="h-3.5 w-3.5" /> Project Details
+              </Button>
               <Button variant="default" size="sm" onClick={() => onOpenDrawer(drilledProject, "cleanup")}>
                 <Sparkles className="h-3.5 w-3.5 text-amber-500" /> Cleanup Project
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => onOpenFolder(drilledProject.path)}>
+                <FolderOpen className="h-3.5 w-3.5" /> Open Folder
               </Button>
             </div>
           )}
@@ -207,6 +214,10 @@ export function DiskOverviewView({
               root={syntheticGlobalRoot}
               onOpenFolder={onOpenFolder}
               onClickProjectNode={handleDrillProject}
+              onOpenProjectDetails={(node) => {
+                const match = projects.find((p) => p.path.toLowerCase() === node.path.toLowerCase());
+                if (match) onOpenDrawer(match, "overview");
+              }}
             />
           )}
 
@@ -240,24 +251,40 @@ export function DiskOverviewView({
                           {p.path}
                         </div>
                       </div>
-                      <div className="flex items-center gap-4 shrink-0 tabular-nums">
-                        <span className="text-[11px] text-[var(--text-muted)]">
+                      <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                        <span className="text-[11px] text-[var(--text-muted)] w-20 text-right hidden sm:inline">
                           {formatNumber(p.totalFiles)} files
                         </span>
                         <span className="w-12 text-right text-[11px] text-[var(--text-secondary)]">
                           {share.toFixed(1)}%
                         </span>
                         <span className="w-20 text-right font-semibold">{formatBytes(p.totalBytes)}</span>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenFolder(p.path);
-                          }}
-                        >
-                          <FolderOpen className="h-3.5 w-3.5" />
-                        </Button>
+                        <div className="flex items-center gap-1 w-[60px] justify-end shrink-0">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-[var(--text-muted)] hover:text-sky-500"
+                            title="Open project details"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenDrawer(p, "overview");
+                            }}
+                          >
+                            <PanelRightOpen className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                            title="Open in Explorer"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenFolder(p.path);
+                            }}
+                          >
+                            <FolderOpen className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   );

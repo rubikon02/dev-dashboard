@@ -4,11 +4,14 @@ import {
   ArrowRight,
   BarChart3,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Cpu,
   Flame,
   FolderOpen,
   Gauge,
+  HardDrive,
   Layers,
   Lightbulb,
   MessageSquare,
@@ -16,12 +19,14 @@ import {
   Sliders,
   Sparkles,
   TrendingUp,
+  Wallet,
   Zap,
 } from "lucide-react";
 import {
-  CalibrateAIQuota,
   GetAIUsageReport,
+  SyncAIQuotaLive,
   UpdateAIQuotaBudgets,
+  UpdateAISubscription,
 } from "../../wailsjs/go/main/App";
 import { types } from "../../wailsjs/go/models";
 import {
@@ -50,6 +55,59 @@ const EFFORT_FACTORS: Record<string, number> = {
   default: 1.0,
 };
 
+const EFFORT_BAR_COLORS: Record<string, string> = {
+  xhigh: "bg-rose-500",
+  high: "bg-violet-500",
+  medium: "bg-sky-500",
+  low: "bg-emerald-500",
+  default: "bg-zinc-500",
+};
+
+const EFFORT_DOT_COLORS: Record<string, string> = {
+  xhigh: "bg-rose-500",
+  high: "bg-violet-500",
+  medium: "bg-sky-500",
+  low: "bg-emerald-500",
+  default: "bg-zinc-500",
+};
+
+function orchestratorItemColor(family: string, effort: string): string {
+  const f = (family || "").toLowerCase();
+  const e = (effort || "default").toLowerCase();
+  if (f.includes("helium")) {
+    if (e === "xhigh") return "bg-cyan-500";
+    if (e === "high") return "bg-sky-500";
+    if (e === "medium") return "bg-sky-400";
+    if (e === "low") return "bg-sky-300";
+    return "bg-sky-500";
+  }
+  if (f.includes("hydrogen")) {
+    if (e === "xhigh") return "bg-teal-500";
+    if (e === "high") return "bg-emerald-500";
+    if (e === "medium") return "bg-emerald-400";
+    if (e === "low") return "bg-emerald-300";
+    return "bg-emerald-500";
+  }
+  if (f.includes("neon")) {
+    if (e === "xhigh") return "bg-rose-500";
+    if (e === "high") return "bg-violet-500";
+    if (e === "medium") return "bg-indigo-400";
+    if (e === "low") return "bg-purple-300";
+    return "bg-violet-500";
+  }
+  if (f.includes("carbon")) {
+    if (e === "xhigh") return "bg-fuchsia-600";
+    if (e === "high") return "bg-fuchsia-500";
+    if (e === "medium") return "bg-pink-400";
+    if (e === "low") return "bg-pink-300";
+    return "bg-fuchsia-500";
+  }
+  if (f.includes("flash")) {
+    return e === "high" || e === "xhigh" ? "bg-amber-500" : "bg-amber-400";
+  }
+  return EFFORT_BAR_COLORS[e] || "bg-zinc-500";
+}
+
 function effortFactorOf(effort?: string): number {
   return EFFORT_FACTORS[(effort || "default").toLowerCase()] ?? 1.0;
 }
@@ -68,11 +126,20 @@ function quotaBarClass(pct: number): string {
 
 function formatMinutesShort(mins?: number): string {
   if (!mins || mins <= 0) return "soon";
-  const h = Math.floor(mins / 60);
+  const d = Math.floor(mins / (60 * 24));
+  const h = Math.floor((mins % (60 * 24)) / 60);
   const m = mins % 60;
+  if (d > 0) return `${d}d ${h}h`;
   if (h <= 0) return `${m}m`;
   if (m <= 0) return `${h}h`;
   return `${h}h ${m}m`;
+}
+
+function formatCurrency(val: number, currency: string): string {
+  const safe = Number.isFinite(val) ? val : 0;
+  if (currency === "PLN") return `${safe.toFixed(2).replace(".", ",")} zł`;
+  if (currency === "EUR") return `€${safe.toFixed(2)}`;
+  return `$${safe.toFixed(2)}`;
 }
 
 export function AIUsageView({
@@ -82,19 +149,31 @@ export function AIUsageView({
   onNotify,
 }: AIUsageViewProps) {
   const [days, setDays] = useState<7 | 30 | 90 | 0>(30);
-  const [sourceFilter, setSourceFilter] = useState<"all" | "antigravity" | "gemini-cli">("all");
+  const [sourceFilter, setSourceFilter] = useState<"all" | "antigravity" | "local-ai">("all");
   const [report, setReport] = useState<types.AIUsageReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Calibration drawer state
+  // Calibration & Plan panel state
   const [showCalibrate, setShowCalibrate] = useState(false);
   const [presetInput, setPresetInput] = useState("pro");
-  const [budget5hInput, setBudget5hInput] = useState("15");
-  const [budgetWeeklyInput, setBudgetWeeklyInput] = useState("60");
-  const [calWindowType, setCalWindowType] = useState<"5h" | "weekly">("5h");
-  const [calPctInput, setCalPctInput] = useState("");
+  const [budget5hInput, setBudget5hInput] = useState("25");
+  const [budgetWeeklyInput, setBudgetWeeklyInput] = useState("160");
+  const [syncWindowType, setSyncWindowType] = useState<"5h" | "weekly">("5h");
+  const [syncPctLeft, setSyncPctLeft] = useState("");
+  const [syncResetH, setSyncResetH] = useState("");
+  const [syncResetM, setSyncResetM] = useState("");
+
+  // Subscription ROI inputs
+  const [subLabel, setSubLabel] = useState("Google AI Pro (Student)");
+  const [subPrice, setSubPrice] = useState("23.99");
+  const [subCurrency, setSubCurrency] = useState("PLN");
+  const [fxRate, setFxRate] = useState("4.00");
   const [savingCal, setSavingCal] = useState(false);
+
+  // Expanded model family rows & Orchestrator breakdown
+  const [expandedFamilies, setExpandedFamilies] = useState<Record<string, boolean>>({});
+  const [orchExpanded, setOrchExpanded] = useState(false);
 
   // Window inspector state
   const [windowTab, setWindowTab] = useState<"5h" | "weekly">("5h");
@@ -139,8 +218,14 @@ export function AIUsageView({
       const res = await GetAIUsageReport(days, sourceFilter);
       setReport(res);
       setPresetInput(res.planPreset || "pro");
-      setBudget5hInput(String(res.budget5hUsd || 15));
-      setBudgetWeeklyInput(String(res.budgetWeeklyUsd || 60));
+      setBudget5hInput(String(res.budget5hUsd || 25));
+      setBudgetWeeklyInput(String(res.budgetWeeklyUsd || 160));
+      if (res.roi) {
+        setSubLabel(res.roi.planLabel || "Google AI Pro (Student)");
+        setSubPrice(String(res.roi.monthlyPrice || 23.99));
+        setSubCurrency(res.roi.currency || "PLN");
+        setFxRate(String(res.roi.exchangeRateToUsd || 4.0));
+      }
     } catch (err) {
       setError(String(err));
     } finally {
@@ -152,10 +237,11 @@ export function AIUsageView({
     loadReport();
   }, [loadReport]);
 
-  // Initialize simulator selections when report loads
   useEffect(() => {
     if (!report) return;
-    const models = Array.isArray(report.models) ? report.models : [];
+    const models = (Array.isArray(report.models) ? report.models : []).filter(
+      (m) => m.source === "antigravity"
+    );
     const options = Array.isArray(report.modelOptions) ? report.modelOptions : [];
     if (models.length > 0) {
       const validSrc = models.some((m) => `${m.source}|${m.modelId}` === simSourceKey);
@@ -166,7 +252,7 @@ export function AIUsageView({
     if (options.length > 0 && !options.some((o) => o.id === simTargetId)) {
       const topModel = models[0];
       const preferred =
-        options.find((o) => topModel && o.label !== topModel.label && o.id === "gemini-4-neon-medium") ||
+        options.find((o) => topModel && o.label !== topModel.label && o.id === "gemini-4-neon-high") ||
         options.find((o) => !topModel || o.label !== topModel.label) ||
         options[0];
       if (preferred) setSimTargetId(preferred.id);
@@ -196,10 +282,11 @@ export function AIUsageView({
     return displayedWindows[0];
   }, [displayedWindows, selectedWindowId]);
 
-  // Simulator math
   const simResult = useMemo(() => {
     if (!report) return null;
-    const models = Array.isArray(report.models) ? report.models : [];
+    const models = (Array.isArray(report.models) ? report.models : []).filter(
+      (m) => m.source === "antigravity"
+    );
     const options = Array.isArray(report.modelOptions) ? report.modelOptions : [];
     const src = models.find((m) => `${m.source}|${m.modelId}` === simSourceKey) || models[0];
     const dst = options.find((o) => o.id === simTargetId) || options[0];
@@ -219,15 +306,12 @@ export function AIUsageView({
     const srcWeekly = src.estCostUsd / activeWeeks;
     const deltaWeeklyUsd = srcWeekly * simShare * (multiplier - 1);
 
-    const budgetWeekly = Math.max(1, report.budgetWeeklyUsd || 60);
-    const budget5h = Math.max(1, report.budget5hUsd || 15);
+    const budgetWeekly = Math.max(1, report.budgetWeeklyUsd || 160);
+    const budget5h = Math.max(1, report.budget5hUsd || 25);
 
     const baseAvgWeeklyPct = (report.avgWeeklyUsd / budgetWeekly) * 100;
     const projAvgWeeklyUsd = Math.max(0, report.avgWeeklyUsd + deltaWeeklyUsd);
     const projAvgWeeklyPct = (projAvgWeeklyUsd / budgetWeekly) * 100;
-
-    const projPeakWeeklyUsd = Math.max(0, report.peakWeeklyUsd + deltaWeeklyUsd);
-    const projPeakWeeklyPct = (projPeakWeeklyUsd / budgetWeekly) * 100;
 
     const srcShareRatio = Math.min(1, Math.max(0, (src.sharePercent || 0) / 100));
     const basePeak5hPct = (report.peak5hUsd / budget5h) * 100;
@@ -242,19 +326,19 @@ export function AIUsageView({
       verdict = {
         label: "Exceeds weekly budget",
         tone: "rose",
-        detail: "Would regularly push your weekly quota past 95%. Consider switching 25-50% of sessions or lowering effort.",
+        detail: "Would regularly push your weekly quota past 95%. Consider switching 25–50% or using Orchestrator.",
       };
     } else if (projPeak5hPct > 100) {
       verdict = {
         label: "Fits weekly, tight on 5h bursts",
         tone: "amber",
-        detail: "Weekly average stays safe, but heavy coding marathons may hit the 5-hour rolling cap.",
+        detail: "Weekly average stays safe, but long coding sprints may fill the 5-hour cycle.",
       };
     } else {
       verdict = {
         label: "Fits comfortably within limits",
         tone: "emerald",
-        detail: "Both your average weekly usage and peak 5-hour bursts stay within your configured quota.",
+        detail: "Both your average weekly usage and peak 5-hour bursts stay within your quota.",
       };
     }
 
@@ -265,7 +349,6 @@ export function AIUsageView({
       deltaWeeklyUsd,
       baseAvgWeeklyPct,
       projAvgWeeklyPct,
-      projPeakWeeklyPct,
       basePeak5hPct,
       projPeak5hPct,
       verdict,
@@ -286,22 +369,46 @@ export function AIUsageView({
     }
   };
 
-  const handleCalibratePercent = async () => {
-    const pct = parseFloat(calPctInput);
-    if (!Number.isFinite(pct) || pct <= 0 || pct > 100) {
-      onNotify("Enter a percentage between 1 and 100", "error");
+  const handleSyncLive = async () => {
+    const pctLeft = parseFloat(syncPctLeft);
+    if (!Number.isFinite(pctLeft) || pctLeft < 0 || pctLeft > 100) {
+      onNotify("Enter % left between 0 and 100 (e.g. 88 or 69)", "error");
+      return;
+    }
+    const rh = parseInt(syncResetH || "0", 10) || 0;
+    const rm = parseInt(syncResetM || "0", 10) || 0;
+    setSavingCal(true);
+    try {
+      const cfg = await SyncAIQuotaLive(syncWindowType, pctLeft, rh, rm);
+      onConfigUpdated(cfg);
+      setSyncPctLeft("");
+      setSyncResetH("");
+      setSyncResetM("");
+      await loadReport();
+      onNotify(
+        `Synced ${syncWindowType === "5h" ? "5-hour" : "weekly"} cycle from Antigravity (${pctLeft}% left)`,
+        "success"
+      );
+    } catch (err) {
+      onNotify(String(err), "error");
+    } finally {
+      setSavingCal(false);
+    }
+  };
+
+  const handleSaveSubscription = async () => {
+    const price = parseFloat(subPrice.replace(",", "."));
+    const fx = parseFloat(fxRate.replace(",", "."));
+    if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(fx) || fx <= 0) {
+      onNotify("Enter valid positive price and FX rate", "error");
       return;
     }
     setSavingCal(true);
     try {
-      const cfg = await CalibrateAIQuota(calWindowType, pct);
+      const cfg = await UpdateAISubscription(subLabel, price, subCurrency, fx);
       onConfigUpdated(cfg);
-      setCalPctInput("");
       await loadReport();
-      onNotify(
-        `Calibrated ${calWindowType === "5h" ? "5-hour" : "weekly"} budget from ${pct}% live usage`,
-        "success"
-      );
+      onNotify("Saved subscription plan for ROI tracking", "success");
     } catch (err) {
       onNotify(String(err), "error");
     } finally {
@@ -322,7 +429,9 @@ export function AIUsageView({
 
   const handleLoadRecommendationInSim = (rec: types.AIRecommendation) => {
     if (!report) return;
-    const models = Array.isArray(report.models) ? report.models : [];
+    const models = (Array.isArray(report.models) ? report.models : []).filter(
+      (m) => m.source === "antigravity"
+    );
     const options = Array.isArray(report.modelOptions) ? report.modelOptions : [];
     if (rec.fromModel) {
       const m = models.find((x) => x.label === rec.fromModel);
@@ -345,14 +454,29 @@ export function AIUsageView({
     [dailySlice]
   );
 
+  const familyList = Array.isArray(report?.modelFamilies) ? report!.modelFamilies : [];
+  const maxFamilyUsd = useMemo(
+    () => Math.max(0.01, ...familyList.map((f) => f.estCostUsd || 0)),
+    [familyList]
+  );
+
   const cur5h = report?.current5h;
   const curWeek = report?.currentWeek;
   const cur5hDrivers = Array.isArray(cur5h?.topDrivers) ? cur5h!.topDrivers : [];
   const recs = Array.isArray(report?.recommendations) ? report!.recommendations : [];
   const projList = Array.isArray(report?.projects) ? report!.projects : [];
-  const modelList = Array.isArray(report?.models) ? report!.models : [];
+  const modelList = (Array.isArray(report?.models) ? report!.models : []).filter(
+    (m) => m.source === "antigravity"
+  );
   const modelOptions = Array.isArray(report?.modelOptions) ? report!.modelOptions : [];
   const topConvs = Array.isArray(report?.topConversations) ? report!.topConversations : [];
+  const orch = report?.orchestrator;
+  const localAI = report?.localAi;
+  const roi = report?.roi;
+
+  const toggleFamilyExpand = (key: string) => {
+    setExpandedFamilies((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-4">
@@ -375,19 +499,18 @@ export function AIUsageView({
                 )}
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Exact local token logs from Antigravity & Gemini CLI with 5-hour rolling burst diagnostics and model/effort optimization
+                Antigravity cloud logs (with Orchestrator & compaction detection) + Local AI (OpenCode / local Claude)
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Source Filter */}
             <div className="flex items-center gap-0.5 rounded-lg bg-[var(--bg-elevated)] p-0.5 border border-[var(--border-subtle)]">
               {(
                 [
                   { id: "all", label: "All Sources" },
                   { id: "antigravity", label: "Antigravity" },
-                  { id: "gemini-cli", label: "Gemini CLI" },
+                  { id: "local-ai", label: "Local AI" },
                 ] as const
               ).map((s) => (
                 <button
@@ -405,7 +528,6 @@ export function AIUsageView({
               ))}
             </div>
 
-            {/* Range Selector */}
             <div className="flex items-center gap-0.5 rounded-lg bg-[var(--bg-elevated)] p-0.5 border border-[var(--border-subtle)]">
               {(
                 [
@@ -436,7 +558,7 @@ export function AIUsageView({
               onClick={() => setShowCalibrate((v) => !v)}
             >
               <Sliders className="h-3.5 w-3.5" />
-              Calibrate Quotas
+              Calibrate & Plan
             </Button>
 
             <Button size="sm" onClick={loadReport} disabled={loading}>
@@ -446,72 +568,58 @@ export function AIUsageView({
           </div>
         </div>
 
-        {/* Collapsible Quota Calibration Panel */}
+        {/* Collapsible Quota Calibration & Subscription Panel */}
         {showCalibrate && (
           <div className="rounded-lg border border-violet-500/30 bg-violet-500/5 p-3.5 space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="text-xs font-semibold flex items-center gap-1.5">
-                  <Gauge className="h-3.5 w-3.5 text-violet-400" />
-                  Quota Calibration (API-Equivalent Weight)
-                </div>
-                <p className="text-[11px] text-[var(--text-secondary)]">
-                  Antigravity does not publish exact token caps per subscription tier, so 5h & weekly % meters are estimated using weighted API-equivalent token cost. Pick a preset or enter your current % from Antigravity to lock in your personal limit.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
               {/* Presets & Manual USD */}
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 space-y-2.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Plan Preset or Manual Budgets
+                  Quota Budgets (API-Eq. USD)
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   <Button
                     size="sm"
                     variant={presetInput === "pro" ? "primary" : "outline"}
                     disabled={savingCal}
-                    onClick={() => handleSaveBudgets("pro", 15, 60)}
+                    onClick={() => handleSaveBudgets("pro", 25, 160)}
                   >
-                    AI Pro ($15 / 5h · $60 / wk)
+                    AI Pro ($25 / $160)
                   </Button>
                   <Button
                     size="sm"
                     variant={presetInput === "ultra" ? "primary" : "outline"}
                     disabled={savingCal}
-                    onClick={() => handleSaveBudgets("ultra", 75, 300)}
+                    onClick={() => handleSaveBudgets("ultra", 125, 800)}
                   >
-                    AI Ultra ($75 / 5h · $300 / wk)
+                    AI Ultra ($125 / $800)
                   </Button>
                 </div>
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="space-y-1 text-[11px] text-[var(--text-secondary)]">
-                    <span>5h Cap (USD eq.)</span>
+                    <span>5h Cap ($)</span>
                     <Input
                       type="number"
-                      step="1"
                       min="1"
                       value={budget5hInput}
                       onChange={(e) => {
                         setBudget5hInput(e.target.value);
                         setPresetInput("custom");
                       }}
-                      className="w-28"
+                      className="w-24"
                     />
                   </label>
                   <label className="space-y-1 text-[11px] text-[var(--text-secondary)]">
-                    <span>Weekly Cap (USD eq.)</span>
+                    <span>Weekly ($)</span>
                     <Input
                       type="number"
-                      step="1"
                       min="1"
                       value={budgetWeeklyInput}
                       onChange={(e) => {
                         setBudgetWeeklyInput(e.target.value);
                         setPresetInput("custom");
                       }}
-                      className="w-28"
+                      className="w-24"
                     />
                   </label>
                   <Button
@@ -522,77 +630,140 @@ export function AIUsageView({
                       const b5 = parseFloat(budget5hInput);
                       const bw = parseFloat(budgetWeeklyInput);
                       if (!Number.isFinite(b5) || b5 <= 0 || !Number.isFinite(bw) || bw <= 0) {
-                        onNotify("Budgets must be positive numbers", "error");
+                        onNotify("Budgets must be positive", "error");
                         return;
                       }
                       handleSaveBudgets("custom", b5, bw);
                     }}
                   >
-                    Save Custom
+                    Save
                   </Button>
                 </div>
               </div>
 
-              {/* 1-Click Live % Calibrator */}
+              {/* Sync from Antigravity Usage Popover */}
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 space-y-2.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  1-Click Calibrate From Live Antigravity Meter
+                  Sync From Antigravity Popover
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  Check your live % in Antigravity right now and enter it here — we divide your current rolling spend by that % to compute your exact cap.
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-0.5 rounded-md bg-[var(--bg-elevated)] p-0.5 border border-[var(--border-subtle)]">
-                    {(
-                      [
-                        { id: "5h", label: "5-Hour" },
-                        { id: "weekly", label: "Weekly" },
-                      ] as const
-                    ).map((t) => (
-                      <button
-                        key={t.id}
-                        onClick={() => setCalWindowType(t.id)}
-                        className={cn(
-                          "rounded px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors",
-                          calWindowType === t.id
-                            ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                            : "text-[var(--text-secondary)]"
-                        )}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-                  <Input
-                    type="number"
-                    min="1"
-                    max="100"
-                    placeholder="e.g. 65"
-                    value={calPctInput}
-                    onChange={(e) => setCalPctInput(e.target.value)}
-                    className="w-24"
-                  />
-                  <span className="text-xs text-[var(--text-muted)]">% used</span>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    disabled={
-                      savingCal ||
-                      (calWindowType === "5h"
-                        ? (cur5h?.estCostUsd || 0) <= 0.01
-                        : (curWeek?.estCostUsd || 0) <= 0.01)
-                    }
-                    onClick={handleCalibratePercent}
-                  >
-                    Calibrate Now
+                <div className="flex items-center gap-1 rounded-md bg-[var(--bg-elevated)] p-0.5 border border-[var(--border-subtle)] w-fit">
+                  {(
+                    [
+                      { id: "5h", label: "5h limit" },
+                      { id: "weekly", label: "Weekly limit" },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => setSyncWindowType(t.id)}
+                      className={cn(
+                        "rounded px-2 py-1 text-[11px] font-medium cursor-pointer",
+                        syncWindowType === t.id
+                          ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                          : "text-[var(--text-secondary)]"
+                      )}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="space-y-1 text-[11px] text-[var(--text-secondary)]">
+                    <span>% left</span>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="100"
+                      placeholder={syncWindowType === "5h" ? "88" : "69"}
+                      value={syncPctLeft}
+                      onChange={(e) => setSyncPctLeft(e.target.value)}
+                      className="w-20"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[11px] text-[var(--text-secondary)]">
+                    <span>Resets (h)</span>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="168"
+                      placeholder={syncWindowType === "5h" ? "4" : "20"}
+                      value={syncResetH}
+                      onChange={(e) => setSyncResetH(e.target.value)}
+                      className="w-16"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[11px] text-[var(--text-secondary)]">
+                    <span>(m)</span>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="59"
+                      placeholder={syncWindowType === "5h" ? "52" : "26"}
+                      value={syncResetM}
+                      onChange={(e) => setSyncResetM(e.target.value)}
+                      className="w-16"
+                    />
+                  </label>
+                  <Button size="sm" variant="primary" disabled={savingCal} onClick={handleSyncLive}>
+                    Sync
                   </Button>
                 </div>
-                {((calWindowType === "5h" && (cur5h?.estCostUsd || 0) <= 0.01) ||
-                  (calWindowType === "weekly" && (curWeek?.estCostUsd || 0) <= 0.01)) && (
-                  <div className="text-[11px] text-amber-500">
-                    Current {calWindowType === "5h" ? "5-hour" : "weekly"} window has $0.00 logged activity — use it after an active session or set manual budgets on the left.
-                  </div>
-                )}
+              </div>
+
+              {/* Subscription Plan & ROI */}
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 space-y-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Subscription Plan (ROI)
+                </div>
+                <Input
+                  value={subLabel}
+                  onChange={(e) => setSubLabel(e.target.value)}
+                  placeholder="Google AI Pro (Student)"
+                  className="h-8 text-xs"
+                />
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="space-y-1 text-[11px] text-[var(--text-secondary)]">
+                    <span>Price / mo</span>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      value={subPrice}
+                      onChange={(e) => setSubPrice(e.target.value)}
+                      className="w-24"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[11px] text-[var(--text-secondary)]">
+                    <span>Curr.</span>
+                    <select
+                      value={subCurrency}
+                      onChange={(e) => {
+                        const c = e.target.value;
+                        setSubCurrency(c);
+                        if (c === "USD") setFxRate("1.0");
+                        else if (c === "EUR") setFxRate("0.92");
+                        else setFxRate("4.0");
+                      }}
+                      className="h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-xs"
+                    >
+                      <option value="PLN">PLN</option>
+                      <option value="USD">USD</option>
+                      <option value="EUR">EUR</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-[11px] text-[var(--text-secondary)]">
+                    <span>per $1</span>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      value={fxRate}
+                      onChange={(e) => setFxRate(e.target.value)}
+                      className="w-20"
+                    />
+                  </label>
+                  <Button size="sm" variant="primary" disabled={savingCal} onClick={handleSaveSubscription}>
+                    Save
+                  </Button>
+                </div>
               </div>
             </div>
           </div>
@@ -607,14 +778,66 @@ export function AIUsageView({
 
       {loading && !report ? (
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-10 text-center text-xs text-[var(--text-muted)]">
-          Scanning local Antigravity & Gemini CLI token logs...
+          Scanning Antigravity transcripts & Local AI logs...
         </div>
       ) : report ? (
         <>
+          {/* Subscription Value / ROI Highlight Strip */}
+          {roi && (
+            <div className="rounded-xl border border-emerald-500/30 bg-gradient-to-r from-emerald-500/10 via-sky-500/5 to-violet-500/10 p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                  <Wallet className="h-5 w-5 text-emerald-400" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-semibold">{roi.planLabel}</span>
+                    <Badge tone="neutral">
+                      {formatCurrency(roi.monthlyPrice, roi.currency)} / mo (~{formatUSD(roi.monthlyPriceUsd)})
+                    </Badge>
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)] mt-0.5 tabular-nums">
+                    Last 30d Antigravity API-eq. value:{" "}
+                    <strong className="text-[var(--text-primary)]">{formatUSD(roi.antigravity30dUsd)}</strong>{" "}
+                    (≈ {formatCurrency(roi.antigravity30dLocal, roi.currency)})
+                    {roi.localAi30dUsd > 0 && (
+                      <>
+                        {" "}· Local AI saved:{" "}
+                        <strong className="text-emerald-400">{formatUSD(roi.localAi30dUsd)}</strong>{" "}
+                        (≈ {formatCurrency(roi.localAi30dLocal, roi.currency)})
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div className="text-right tabular-nums">
+                  <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    30-Day Subscription ROI
+                  </div>
+                  <div className="text-2xl font-bold text-emerald-400 leading-tight">
+                    {roi.valueMultiplier.toFixed(1)}× value
+                  </div>
+                  {roi.localAi30dUsd > 0 && (
+                    <div className="text-[10px] text-[var(--text-secondary)]">
+                      {roi.combinedMultiplier.toFixed(1)}× incl. Local AI
+                    </div>
+                  )}
+                </div>
+                <Button size="sm" variant="outline" onClick={() => setShowCalibrate(true)}>
+                  Edit Plan
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* Summary KPI Row */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5">
-              <div className="text-[11px] text-[var(--text-muted)]">Quota Weight ({days === 0 ? "All Time" : `Last ${days}d`})</div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                API-Eq. Value ({days === 0 ? "All Time" : `Last ${days}d`})
+              </div>
               <div className="text-xl font-bold tabular-nums mt-0.5 text-violet-400">
                 {formatUSD(report.estTotalCostUsd)}
               </div>
@@ -650,7 +873,7 @@ export function AIUsageView({
                   {report.capped5hWindows}
                 </span>
                 <span className="text-xs font-normal text-[var(--text-muted)]">
-                  / {report.total5hWindows} 5h sessions
+                  / {report.total5hWindows} 5h cycles
                 </span>
               </div>
               <div className="text-[11px] text-[var(--text-secondary)] tabular-nums mt-0.5">
@@ -661,21 +884,23 @@ export function AIUsageView({
 
           {/* Live 5-Hour & Weekly Quota Gauges */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Current 5-Hour Rolling Window */}
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col gap-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-1.5 text-xs font-semibold">
                     <Zap className="h-3.5 w-3.5 text-amber-500" />
-                    Live 5-Hour Rolling Window
+                    Active 5-Hour Cycle
+                    {cur5h?.cycleSynced && <Badge tone="sky">Synced</Badge>}
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                    Why your short-term limit is filling up right now
+                    {cur5h?.resetInMinutes && cur5h.resetInMinutes > 0
+                      ? `Resets in ${formatMinutesShort(cur5h.resetInMinutes)}`
+                      : "Fresh cycle — starts on next turn"}
                   </div>
                 </div>
                 {cur5h && (
                   <Badge tone={quotaTone(cur5h.budgetPercent)} className="text-xs font-semibold tabular-nums">
-                    {cur5h.budgetPercent.toFixed(0)}% used
+                    {Math.max(0, 100 - cur5h.budgetPercent).toFixed(0)}% left
                   </Badge>
                 )}
               </div>
@@ -701,37 +926,25 @@ export function AIUsageView({
                         style={{ width: `${Math.min(100, Math.max(0, cur5h.budgetPercent))}%` }}
                       />
                     </div>
-                    {cur5h.nextDropInMinutes && cur5h.nextDropInMinutes > 0 ? (
-                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
-                        <Clock className="h-3 w-3 text-sky-400 shrink-0" />
-                        <span>
-                          Oldest burst (~{formatUSD(cur5h.nextDropUsd || 0)}) rolls off in{" "}
-                          <strong className="text-[var(--text-primary)]">
-                            {formatMinutesShort(cur5h.nextDropInMinutes)}
-                          </strong>
-                        </span>
-                      </div>
-                    ) : null}
                   </div>
 
-                  {/* Live 5h Top Drivers */}
                   <div className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 p-3 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                        Top Drivers in Last 5 Hours
+                        Top Drivers in Active Cycle
                       </span>
                       {cur5hDrivers.length === 0 && (report.windows5h?.length || 0) > 0 && (
                         <button
                           onClick={handleJumpToPeak5h}
                           className="text-[11px] text-sky-400 hover:underline cursor-pointer"
                         >
-                          Inspect Peak 5h Window ↓
+                          Inspect Peak 5h Cycle ↓
                         </button>
                       )}
                     </div>
                     {cur5hDrivers.length === 0 ? (
                       <div className="text-xs text-[var(--text-muted)] py-3 text-center">
-                        No model turns recorded in the last 5 hours — your 5-hour quota is completely fresh.
+                        No cloud turns in the active 5-hour cycle — 100% available.
                       </div>
                     ) : (
                       <div className="space-y-1.5">
@@ -753,6 +966,14 @@ export function AIUsageView({
                                   >
                                     {d.projectName}
                                   </button>
+                                ) : d.projectName === "General Chat" ? (
+                                  <span
+                                    title="General non-project conversation"
+                                    className="inline-flex items-center gap-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] shrink-0"
+                                  >
+                                    <MessageSquare className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                                    <span>General Chat</span>
+                                  </span>
                                 ) : (
                                   <span className="font-medium truncate shrink-0 max-w-[120px]">
                                     {d.projectName}
@@ -779,21 +1000,23 @@ export function AIUsageView({
               )}
             </div>
 
-            {/* Current 7-Day Rolling Week & Limit Fill Stats */}
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col gap-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-1.5 text-xs font-semibold">
                     <Flame className="h-3.5 w-3.5 text-violet-500" />
-                    Rolling 7-Day Week & Limit Fill Statistics
+                    {curWeek?.label || "Weekly Limit"}
+                    {curWeek?.cycleSynced && <Badge tone="sky">Synced</Badge>}
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                    How often you approach 5-hour bursts vs weekly subscription limits
+                    {curWeek?.resetInMinutes && curWeek.resetInMinutes > 0
+                      ? `Resets in ${formatMinutesShort(curWeek.resetInMinutes)}`
+                      : "Rolling 7-day estimate — sync exact reset time in Calibrate & Plan"}
                   </div>
                 </div>
                 {curWeek && (
                   <Badge tone={quotaTone(curWeek.budgetPercent)} className="text-xs font-semibold tabular-nums">
-                    {curWeek.budgetPercent.toFixed(0)}% of week
+                    {Math.max(0, 100 - curWeek.budgetPercent).toFixed(0)}% left
                   </Badge>
                 )}
               </div>
@@ -821,8 +1044,8 @@ export function AIUsageView({
               )}
 
               <div className="grid grid-cols-2 gap-2.5 flex-1">
-                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 p-2.5 flex flex-col justify-between">
-                  <div className="text-[11px] text-[var(--text-muted)]">5-Hour Windows Logged</div>
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 p-2.5">
+                  <div className="text-[11px] text-[var(--text-muted)]">5h Cycles Logged</div>
                   <div className="text-base font-bold tabular-nums mt-0.5">
                     {report.total5hWindows} sessions
                   </div>
@@ -832,7 +1055,7 @@ export function AIUsageView({
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 p-2.5 flex flex-col justify-between">
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 p-2.5">
                   <div className="text-[11px] text-[var(--text-muted)]">Active Weeks Tracked</div>
                   <div className="text-base font-bold tabular-nums mt-0.5">
                     {report.totalWeeks} week(s)
@@ -843,7 +1066,7 @@ export function AIUsageView({
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 p-2.5 flex flex-col justify-between">
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 p-2.5">
                   <div className="text-[11px] text-[var(--text-muted)]">Peak 5-Hour Burst</div>
                   <div className="text-base font-bold tabular-nums mt-0.5">
                     {formatUSD(report.peak5hUsd)}
@@ -853,8 +1076,8 @@ export function AIUsageView({
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 p-2.5 flex flex-col justify-between">
-                  <div className="text-[11px] text-[var(--text-muted)]">Avg / Peak Weekly Usage</div>
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 p-2.5">
+                  <div className="text-[11px] text-[var(--text-muted)]">Avg / Peak Weekly</div>
                   <div className="text-base font-bold tabular-nums mt-0.5">
                     {report.avgWeeklyPercent.toFixed(0)}% avg
                   </div>
@@ -866,9 +1089,339 @@ export function AIUsageView({
             </div>
           </div>
 
-          {/* Smart Optimization Advisor + What-If Simulator */}
+          {/* Orchestrator + Local AI Cards */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Orchestrator Breakdown */}
+            <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-4 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+                    <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
+                    Orchestrator (Plan + Execute)
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                    {orch && orch.conversations > 0
+                      ? `${orch.conversations} conversation(s) · ${orch.shareOfCloudPercent.toFixed(0)}% of cloud spend`
+                      : "No Orchestrator conversations detected in this range"}
+                  </div>
+                </div>
+                {orch && orch.estimatedSavedUsd > 0 && (
+                  <Badge tone="emerald" className="tabular-nums">
+                    ~{formatUSD(orch.estimatedSavedUsd)} saved
+                  </Badge>
+                )}
+              </div>
+
+              {orch && orch.conversations > 0 ? (
+                <>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] tabular-nums">
+                      <span className="text-violet-300 font-medium">
+                        Planner: {orch.plannerTurns} turns ({formatUSD(orch.plannerCostUsd)})
+                      </span>
+                      <span className="text-sky-300 font-medium">
+                        Executor: {orch.executorTurns} turns ({formatUSD(orch.executorCostUsd)})
+                      </span>
+                    </div>
+                    <div className="h-2.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden flex">
+                      <div
+                        className="h-full bg-violet-500"
+                        style={{
+                          width: `${(orch.plannerTurns / Math.max(1, orch.plannerTurns + orch.executorTurns)) * 100}%`,
+                        }}
+                      />
+                      <div
+                        className="h-full bg-sky-500"
+                        style={{
+                          width: `${(orch.executorTurns / Math.max(1, orch.plannerTurns + orch.executorTurns)) * 100}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
+                    <div className="text-[var(--text-secondary)] truncate min-w-0">
+                      <span className="text-violet-300 font-medium">Plan:</span>{" "}
+                      {Array.from(new Set((orch.plannerBreakdown || []).map((i) => i.family))).join(", ") || "—"}
+                      <span className="mx-1.5 text-[var(--text-muted)]">·</span>
+                      <span className="text-sky-300 font-medium">Exec:</span>{" "}
+                      {Array.from(new Set((orch.executorBreakdown || []).map((i) => i.family))).join(", ") || "—"}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setOrchExpanded((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded border border-indigo-500/35 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-300 hover:bg-indigo-500/20 cursor-pointer shrink-0"
+                    >
+                      {orchExpanded ? (
+                        <ChevronDown className="h-3 w-3" />
+                      ) : (
+                        <ChevronRight className="h-3 w-3" />
+                      )}
+                      {orchExpanded ? "Hide Details" : "Details by Effort"}
+                    </button>
+                  </div>
+
+                  {orchExpanded && (
+                    <div className="pt-2 border-t border-indigo-500/20 space-y-3">
+                      {(
+                        [
+                          { title: "Planner Models & Effort", items: orch.plannerBreakdown || [], cost: orch.plannerCostUsd, accent: "text-violet-300" },
+                          { title: "Executor Models & Effort", items: orch.executorBreakdown || [], cost: orch.executorCostUsd, accent: "text-sky-300" },
+                        ] as const
+                      ).map((group) => (
+                        <div key={group.title} className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider font-semibold">
+                            <span className={group.accent}>{group.title}</span>
+                            <span className="text-[var(--text-muted)] tabular-nums">{formatUSD(group.cost)}</span>
+                          </div>
+                          {group.items.length === 0 ? (
+                            <div className="text-[11px] text-[var(--text-muted)]">No turns recorded.</div>
+                          ) : (
+                            <>
+                              <div className="h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden flex">
+                                {group.items.map((it) => (
+                                  <div
+                                    key={`${it.family}|${it.effort}`}
+                                    className={cn(
+                                      "h-full border-r border-[var(--bg-canvas)]/50 last:border-r-0",
+                                      orchestratorItemColor(it.family, it.effort)
+                                    )}
+                                    style={{ width: `${Math.max(2, it.shareOfRolePct)}%` }}
+                                    title={`${it.label}: ${formatUSD(it.estCostUsd)} (${it.shareOfRolePct.toFixed(0)}% · ${it.turns} turns)`}
+                                  />
+                                ))}
+                              </div>
+                              <div className="space-y-1">
+                                {group.items.map((it) => (
+                                  <div
+                                    key={`${it.family}|${it.effort}`}
+                                    className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums"
+                                  >
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span className={cn("h-2 w-2 rounded-full shrink-0", orchestratorItemColor(it.family, it.effort))} />
+                                      <span className="font-medium truncate">{it.family}</span>
+                                      <Badge tone="neutral" className="text-[9px] px-1.5 py-0">
+                                        {it.effortLabel}
+                                      </Badge>
+                                    </div>
+                                    <div className="flex items-center gap-2.5 shrink-0 text-[var(--text-muted)]">
+                                      <span>{formatNumber(it.turns)} t</span>
+                                      <span className="hidden sm:inline">
+                                        {formatTokens(it.inputTokens)}/{formatTokens(it.outputTokens)}
+                                      </span>
+                                      <span className="w-8 text-right">{it.shareOfRolePct.toFixed(0)}%</span>
+                                      <span className="font-semibold text-[var(--text-primary)] w-12 text-right">
+                                        {formatUSD(it.estCostUsd)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="text-xs text-[var(--text-muted)] py-2">
+                  Run a conversation in Antigravity Orchestrator mode to see planner vs executor split and savings.
+                </div>
+              )}
+            </div>
+
+            {/* Local AI (OpenCode / local Claude) */}
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+                    <HardDrive className="h-3.5 w-3.5 text-emerald-400" />
+                    Local AI (OpenCode / local Claude)
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                    Does not consume Antigravity quota — tracks API-equivalent savings
+                  </div>
+                </div>
+                {localAI && localAI.cloudEquivalentUsd > 0 && (
+                  <Badge tone="emerald" className="tabular-nums">
+                    Saved {formatUSD(localAI.cloudEquivalentUsd)}
+                    {roi ? ` (${formatCurrency(localAI.cloudEquivalentLocal, roi.currency)})` : ""}
+                  </Badge>
+                )}
+              </div>
+
+              {localAI && localAI.turns > 0 ? (
+                <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-2">
+                    <div className="text-[10px] text-[var(--text-muted)]">Sessions / Turns</div>
+                    <div className="font-semibold mt-0.5">
+                      {localAI.conversations} / {formatNumber(localAI.turns)}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-2">
+                    <div className="text-[10px] text-[var(--text-muted)]">In / Out / Cache</div>
+                    <div className="font-semibold mt-0.5">
+                      {formatTokens(localAI.inputTokens)} / {formatTokens(localAI.outputTokens)} /{" "}
+                      {formatTokens(localAI.cacheReadTokens)}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-2">
+                    <div className="text-[10px] text-[var(--text-muted)]">Top Model</div>
+                    <div className="font-semibold mt-0.5 truncate" title={localAI.topModel}>
+                      {localAI.topModel || "—"}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-xs text-[var(--text-muted)] py-2">
+                  No local AI sessions recorded in this period. Automatically reads OpenCode (`opencode.db`) and local Claude Code JSONL logs.
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Grouped Model Families + Stacked Effort Chart */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold">
+                <Layers className="h-3.5 w-3.5 text-violet-400" />
+                Model Families & Effort Breakdown ({familyList.length})
+              </div>
+              <div className="flex items-center gap-3 text-[10px] text-[var(--text-secondary)]">
+                {(["xhigh", "high", "medium", "low", "default"] as const).map((eff) => (
+                  <span key={eff} className="inline-flex items-center gap-1 capitalize">
+                    <span className={cn("h-2 w-2 rounded-full", EFFORT_DOT_COLORS[eff])} />
+                    {eff === "xhigh" ? "XHigh" : eff}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {familyList.length === 0 ? (
+              <div className="text-xs text-[var(--text-muted)] py-8 text-center">
+                No model usage recorded in this period.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {familyList.map((fam) => {
+                  const fKey = `${fam.source}|${fam.family}`;
+                  const isExpanded = Boolean(expandedFamilies[fKey]);
+                  const barScalePct = Math.max(4, (fam.estCostUsd / maxFamilyUsd) * 100);
+                  return (
+                    <div
+                      key={fKey}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/45 overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleFamilyExpand(fKey)}
+                        className="w-full p-3 text-left space-y-2 hover:bg-[var(--bg-elevated)]/40 cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {isExpanded ? (
+                              <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
+                            )}
+                            <span className="text-xs font-semibold truncate">{fam.family}</span>
+                            <Badge tone={fam.isLocal ? "emerald" : "violet"}>
+                              {fam.isLocal ? "Local AI" : "Antigravity"}
+                            </Badge>
+                            <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                              {formatNumber(fam.turns)} turns · ~{formatTokens(fam.avgOutputPerTurn)} out/turn
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 tabular-nums text-xs shrink-0">
+                            <span className="font-bold">
+                              {fam.isLocal ? `Saved ${formatUSD(fam.estCostUsd)}` : formatUSD(fam.estCostUsd)}
+                            </span>
+                            <span className="text-[11px] text-[var(--text-muted)] w-10 text-right">
+                              {fam.sharePercent.toFixed(1)}%
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Horizontal Stacked Bar scaled vs top family */}
+                        <div className="h-3 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                          <div
+                            className="h-full flex rounded-full overflow-hidden"
+                            style={{ width: `${barScalePct}%` }}
+                          >
+                            {(fam.efforts || []).map((eff) => (
+                              <div
+                                key={eff.effort}
+                                className={cn("h-full transition-all", EFFORT_BAR_COLORS[eff.effort] || "bg-zinc-500")}
+                                style={{ width: `${Math.max(2, eff.shareOfFamilyPercent)}%` }}
+                                title={`${eff.effortLabel}: ${formatUSD(eff.estCostUsd)} (${eff.shareOfFamilyPercent.toFixed(0)}% of ${fam.family} · ${eff.turns} turns)`}
+                              />
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Compact inline effort chips */}
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] tabular-nums">
+                          {(fam.efforts || []).map((eff) => (
+                            <span
+                              key={eff.effort}
+                              className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--text-secondary)]"
+                            >
+                              <span className={cn("h-1.5 w-1.5 rounded-full", EFFORT_DOT_COLORS[eff.effort] || "bg-zinc-500")} />
+                              <span className="font-medium text-[var(--text-primary)]">{eff.effortLabel}:</span>
+                              <span>{formatUSD(eff.estCostUsd)}</span>
+                              <span className="opacity-70">({eff.turns})</span>
+                            </span>
+                          ))}
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 px-3 py-2 overflow-x-auto">
+                          <table className="w-full text-[11px] tabular-nums">
+                            <thead>
+                              <tr className="text-[var(--text-muted)] text-left border-b border-[var(--border-subtle)]">
+                                <th className="py-1 pr-3 font-medium">Effort</th>
+                                <th className="py-1 pr-3 font-medium">Turns</th>
+                                <th className="py-1 pr-3 font-medium">Fresh In</th>
+                                <th className="py-1 pr-3 font-medium">Cache Read</th>
+                                <th className="py-1 pr-3 font-medium">Output</th>
+                                <th className="py-1 pr-3 font-medium">Avg Out/Turn</th>
+                                <th className="py-1 pr-3 font-medium">Rate ($/1M in/cache/out)</th>
+                                <th className="py-1 text-right font-medium">Est. Value</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[var(--border-subtle)]/60">
+                              {(fam.efforts || []).map((eff) => (
+                                <tr key={eff.effort}>
+                                  <td className="py-1.5 pr-3 font-medium flex items-center gap-1.5">
+                                    <span className={cn("h-2 w-2 rounded-full", EFFORT_DOT_COLORS[eff.effort] || "bg-zinc-500")} />
+                                    {eff.effortLabel}
+                                  </td>
+                                  <td className="py-1.5 pr-3">{formatNumber(eff.turns)}</td>
+                                  <td className="py-1.5 pr-3">{formatTokens(eff.inputTokens)}</td>
+                                  <td className="py-1.5 pr-3">{formatTokens(eff.cacheReadTokens)}</td>
+                                  <td className="py-1.5 pr-3">{formatTokens(eff.outputTokens)}</td>
+                                  <td className="py-1.5 pr-3">{formatTokens(eff.avgOutputPerTurn)}</td>
+                                  <td className="py-1.5 pr-3 text-[var(--text-muted)]">
+                                    ${eff.inputRatePerM} / ${eff.cacheRatePerM} / ${eff.outputRatePerM}
+                                  </td>
+                                  <td className="py-1.5 text-right font-semibold">{formatUSD(eff.estCostUsd)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Advisor + What-If Simulator */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-            {/* Advisor Cards */}
             <div className="xl:col-span-7 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold">
@@ -876,13 +1429,13 @@ export function AIUsageView({
                   Smart Model & Effort Optimization Advisor
                 </div>
                 <span className="text-[11px] text-[var(--text-muted)]">
-                  Calculated from your real token & effort mix
+                  From your real Antigravity token mix
                 </span>
               </div>
 
               {recs.length === 0 ? (
                 <div className="text-xs text-[var(--text-muted)] py-6 text-center">
-                  Not enough recent token data yet to generate model/effort recommendations.
+                  Not enough recent cloud token data yet to generate recommendations.
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -941,19 +1494,9 @@ export function AIUsageView({
                                 {formatUSD(rec.deltaWeeklyUsd)}/wk
                               </Badge>
                             ) : null}
-                            {rec.projectedWeeklyPercent && rec.projectedWeeklyPercent > 0 ? (
-                              <Badge tone={quotaTone(rec.projectedWeeklyPercent)}>
-                                ~{rec.projectedWeeklyPercent.toFixed(0)}% weekly fill
-                              </Badge>
-                            ) : null}
                           </div>
-
                           {rec.fromModel && rec.toModel && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleLoadRecommendationInSim(rec)}
-                            >
+                            <Button size="sm" variant="outline" onClick={() => handleLoadRecommendationInSim(rec)}>
                               Try in Simulator →
                             </Button>
                           )}
@@ -965,37 +1508,36 @@ export function AIUsageView({
               )}
             </div>
 
-            {/* Interactive What-If Simulator */}
             <div className="xl:col-span-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col gap-3">
               <div>
                 <div className="flex items-center gap-1.5 text-xs font-semibold">
                   <Gauge className="h-3.5 w-3.5 text-sky-400" />
-                  Interactive Model & Effort What-If Simulator
+                  Interactive What-If Simulator
                 </div>
                 <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Simulate switching a model+effort you already use to another tier using your real token ratios
+                  Simulate switching model/effort using your real token ratios
                 </p>
               </div>
 
               {modelList.length === 0 || modelOptions.length === 0 ? (
                 <div className="text-xs text-[var(--text-muted)] py-6 text-center">
-                  No model usage data available in this time range.
+                  No cloud model usage in this period.
                 </div>
               ) : (
                 <>
                   <div className="space-y-2.5">
                     <label className="block space-y-1">
                       <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Replace usage from (your actual logs)
+                        Replace usage from
                       </span>
                       <select
                         value={simSourceKey}
                         onChange={(e) => setSimSourceKey(e.target.value)}
-                        className="w-full h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                        className="w-full h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs"
                       >
                         {modelList.map((m) => (
                           <option key={`${m.source}|${m.modelId}`} value={`${m.source}|${m.modelId}`}>
-                            {m.label} ({m.sharePercent.toFixed(0)}% share · {formatUSD(m.estCostUsd)})
+                            {m.label} ({m.sharePercent.toFixed(0)}% · {formatUSD(m.estCostUsd)})
                           </option>
                         ))}
                       </select>
@@ -1003,35 +1545,33 @@ export function AIUsageView({
 
                     <label className="block space-y-1">
                       <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Switch to Model & Effort
+                        Switch to
                       </span>
                       <select
                         value={simTargetId}
                         onChange={(e) => setSimTargetId(e.target.value)}
-                        className="w-full h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                        className="w-full h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs"
                       >
                         {modelOptions.map((o) => (
                           <option key={o.id} value={o.id}>
-                            {o.label} (${o.inputRatePerM}/${o.outputRatePerM} per 1M · {o.effortFactor}× effort)
+                            {o.label} (${o.inputRatePerM}/${o.outputRatePerM} per 1M)
                           </option>
                         ))}
                       </select>
                     </label>
 
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Portion of turns switched
-                      </span>
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">Portion</span>
                       <div className="flex items-center gap-0.5 rounded-md bg-[var(--bg-elevated)] p-0.5 border border-[var(--border-subtle)]">
                         {([0.25, 0.5, 1] as const).map((sh) => (
                           <button
                             key={sh}
                             onClick={() => setSimShare(sh)}
                             className={cn(
-                              "rounded px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors tabular-nums",
+                              "rounded px-2.5 py-1 text-[11px] font-medium cursor-pointer tabular-nums",
                               simShare === sh
                                 ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                : "text-[var(--text-secondary)]"
                             )}
                           >
                             {Math.round(sh * 100)}%
@@ -1042,7 +1582,7 @@ export function AIUsageView({
                   </div>
 
                   {simResult && (
-                    <div className="mt-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3 space-y-2.5">
+                    <div className="mt-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <Badge tone={simResult.verdict.tone} className="gap-1">
                           {simResult.verdict.tone === "emerald" ? (
@@ -1053,67 +1593,31 @@ export function AIUsageView({
                           {simResult.verdict.label}
                         </Badge>
                         <span className="text-xs font-semibold tabular-nums">
-                          {simResult.multiplier.toFixed(2)}×{" "}
-                          <span className="text-[11px] font-normal text-[var(--text-muted)]">
-                            cost/turn
-                          </span>
+                          {simResult.multiplier.toFixed(2)}×
                         </span>
                       </div>
-
-                      <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
                         <div className="rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-2">
                           <div className="text-[10px] text-[var(--text-muted)]">Weekly Δ</div>
-                          <div
-                            className={cn(
-                              "text-xs font-bold tabular-nums mt-0.5",
-                              simResult.deltaWeeklyUsd <= 0 ? "text-emerald-400" : "text-violet-400"
-                            )}
-                          >
+                          <div className={cn("font-bold mt-0.5", simResult.deltaWeeklyUsd <= 0 ? "text-emerald-400" : "text-violet-400")}>
                             {simResult.deltaWeeklyUsd >= 0 ? "+" : ""}
                             {formatUSD(simResult.deltaWeeklyUsd)}
                           </div>
                         </div>
-
                         <div className="rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-2">
                           <div className="text-[10px] text-[var(--text-muted)]">Avg Weekly</div>
-                          <div className="text-xs font-bold tabular-nums mt-0.5">
-                            {simResult.baseAvgWeeklyPct.toFixed(0)}% →{" "}
-                            <span
-                              className={
-                                simResult.projAvgWeeklyPct >= 95
-                                  ? "text-rose-400"
-                                  : simResult.projAvgWeeklyPct >= 80
-                                    ? "text-amber-400"
-                                    : "text-emerald-400"
-                              }
-                            >
-                              {simResult.projAvgWeeklyPct.toFixed(0)}%
-                            </span>
+                          <div className="font-bold mt-0.5">
+                            {simResult.baseAvgWeeklyPct.toFixed(0)}% → {simResult.projAvgWeeklyPct.toFixed(0)}%
                           </div>
                         </div>
-
                         <div className="rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-2">
-                          <div className="text-[10px] text-[var(--text-muted)]">Peak 5h Est.</div>
-                          <div className="text-xs font-bold tabular-nums mt-0.5">
-                            {simResult.basePeak5hPct.toFixed(0)}% →{" "}
-                            <span
-                              className={
-                                simResult.projPeak5hPct >= 100
-                                  ? "text-rose-400"
-                                  : simResult.projPeak5hPct >= 80
-                                    ? "text-amber-400"
-                                    : "text-emerald-400"
-                              }
-                            >
-                              {simResult.projPeak5hPct.toFixed(0)}%
-                            </span>
+                          <div className="text-[10px] text-[var(--text-muted)]">Peak 5h</div>
+                          <div className="font-bold mt-0.5">
+                            {simResult.basePeak5hPct.toFixed(0)}% → {simResult.projPeak5hPct.toFixed(0)}%
                           </div>
                         </div>
                       </div>
-
-                      <p className="text-[11px] text-[var(--text-secondary)]">
-                        {simResult.verdict.detail}
-                      </p>
+                      <p className="text-[11px] text-[var(--text-secondary)]">{simResult.verdict.detail}</p>
                     </div>
                   )}
                 </>
@@ -1121,21 +1625,13 @@ export function AIUsageView({
             </div>
           </div>
 
-          {/* 5-Hour Windows & Weekly Limits Inspector (Click any window to see WHY it filled up) */}
+          {/* 5-Hour & Weekly Inspector */}
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Clock className="h-4 w-4 text-sky-400" />
-                <div>
-                  <h3 className="text-xs font-semibold">
-                    5-Hour Windows & Weekly Limits Inspector
-                  </h3>
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    Click any 5-hour session or week to inspect exactly which projects, conversations, and models burned that quota
-                  </p>
-                </div>
+                <h3 className="text-xs font-semibold">5-Hour Cycles & Weekly Limits Inspector</h3>
               </div>
-
               <div className="flex items-center gap-2">
                 <div className="flex items-center gap-0.5 rounded-lg bg-[var(--bg-elevated)] p-0.5 border border-[var(--border-subtle)]">
                   <button
@@ -1144,13 +1640,13 @@ export function AIUsageView({
                       setSelectedWindowId(null);
                     }}
                     className={cn(
-                      "rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors",
+                      "rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer",
                       windowTab === "5h"
                         ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
                         : "text-[var(--text-secondary)]"
                     )}
                   >
-                    5-Hour Windows ({report.windows5h?.length || 0})
+                    5h Cycles ({report.windows5h?.length || 0})
                   </button>
                   <button
                     onClick={() => {
@@ -1158,16 +1654,15 @@ export function AIUsageView({
                       setSelectedWindowId(null);
                     }}
                     className={cn(
-                      "rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors",
+                      "rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer",
                       windowTab === "weekly"
                         ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
                         : "text-[var(--text-secondary)]"
                     )}
                   >
-                    Weekly Limits ({report.weeks?.length || 0})
+                    Weeks ({report.weeks?.length || 0})
                   </button>
                 </div>
-
                 <Button
                   size="sm"
                   variant={onlyHeavyWindows ? "primary" : "outline"}
@@ -1180,13 +1675,11 @@ export function AIUsageView({
 
             {displayedWindows.length === 0 ? (
               <div className="text-xs text-[var(--text-muted)] py-8 text-center">
-                No {onlyHeavyWindows ? "heavy (≥80%) " : ""}
-                {windowTab === "5h" ? "5-hour windows" : "weeks"} found in this range.
+                No {onlyHeavyWindows ? "heavy (≥80%) " : ""}{windowTab === "5h" ? "5-hour cycles" : "weeks"} found.
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                {/* Left Window List */}
-                <div className="lg:col-span-5 max-h-[340px] overflow-y-auto pr-1 space-y-1.5">
+                <div className="lg:col-span-5 max-h-[300px] overflow-y-auto pr-1 space-y-1.5">
                   {displayedWindows.map((w) => {
                     const active = selectedWindow?.id === w.id;
                     return (
@@ -1203,14 +1696,8 @@ export function AIUsageView({
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-medium truncate">{w.label}</span>
                           <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                            {w.hitCap ? (
-                              <Badge tone="rose">CAP</Badge>
-                            ) : w.hitWarning ? (
-                              <Badge tone="amber">≥80%</Badge>
-                            ) : null}
-                            <span className="text-xs font-semibold">
-                              {w.budgetPercent.toFixed(0)}%
-                            </span>
+                            {w.hitCap ? <Badge tone="rose">CAP</Badge> : w.hitWarning ? <Badge tone="amber">≥80%</Badge> : null}
+                            <span className="text-xs font-semibold">{w.budgetPercent.toFixed(0)}%</span>
                           </div>
                         </div>
                         <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
@@ -1220,286 +1707,106 @@ export function AIUsageView({
                           />
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] tabular-nums">
-                          <span>
-                            {formatUSD(w.estCostUsd)} · {formatNumber(w.turns)} turns
-                          </span>
-                          <span>
-                            {formatTokens(w.inputTokens)} in · {formatTokens(w.outputTokens)} out
-                          </span>
+                          <span>{formatUSD(w.estCostUsd)} · {formatNumber(w.turns)} turns</span>
+                          <span>{formatTokens(w.inputTokens)} in · {formatTokens(w.outputTokens)} out</span>
                         </div>
                       </button>
                     );
                   })}
                 </div>
 
-                {/* Right Window Drill-Down */}
                 <div className="lg:col-span-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3.5 space-y-3">
-                  {selectedWindow ? (
+                  {selectedWindow && (
                     <>
-                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
-                        <div>
-                          <div className="text-xs font-semibold flex items-center gap-2">
-                            <span>{selectedWindow.label}</span>
-                            <Badge tone={quotaTone(selectedWindow.budgetPercent)}>
-                              {selectedWindow.budgetPercent.toFixed(0)}% of{" "}
-                              {windowTab === "5h" ? "5h cap" : "weekly cap"}
-                            </Badge>
-                          </div>
-                          <div className="text-[11px] text-[var(--text-secondary)] tabular-nums mt-0.5">
-                            {formatUSD(selectedWindow.estCostUsd)} · {formatNumber(selectedWindow.turns)} turns ·{" "}
-                            {formatTokens(selectedWindow.inputTokens)} fresh in ·{" "}
-                            {formatTokens(selectedWindow.outputTokens)} out ·{" "}
-                            {formatTokens(selectedWindow.cacheReadTokens)} cache read
-                          </div>
+                      <div className="pb-2 border-b border-[var(--border-subtle)]">
+                        <div className="text-xs font-semibold flex items-center gap-2">
+                          <span>{selectedWindow.label}</span>
+                          <Badge tone={quotaTone(selectedWindow.budgetPercent)}>
+                            {selectedWindow.budgetPercent.toFixed(0)}% of {windowTab === "5h" ? "5h cap" : "weekly cap"}
+                          </Badge>
+                        </div>
+                        <div className="text-[11px] text-[var(--text-secondary)] tabular-nums mt-0.5">
+                          {formatUSD(selectedWindow.estCostUsd)} · {formatNumber(selectedWindow.turns)} turns ·{" "}
+                          {formatTokens(selectedWindow.inputTokens)} in · {formatTokens(selectedWindow.outputTokens)} out ·{" "}
+                          {formatTokens(selectedWindow.cacheReadTokens)} cache
                         </div>
                       </div>
-
-                      <div className="space-y-2">
-                        <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                          Why this {windowTab === "5h" ? "5-hour window" : "week"} filled up
-                        </div>
-                        {(selectedWindow.topDrivers || []).length === 0 ? (
-                          <div className="text-xs text-[var(--text-muted)] py-4 text-center">
-                            No driver breakdown available.
-                          </div>
-                        ) : (
-                          <div className="space-y-2 max-h-[230px] overflow-y-auto pr-1">
-                            {(selectedWindow.topDrivers || []).map((drv, idx) => {
-                              const localProj = findLocalProject(drv.projectPath, drv.projectName);
-                              return (
-                                <div
-                                  key={`${drv.conversationId}-${drv.model}-${idx}`}
-                                  className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 space-y-1.5"
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <div className="min-w-0 flex items-center gap-1.5">
-                                      <span className="text-[10px] font-mono text-[var(--text-muted)]">
-                                        #{idx + 1}
-                                      </span>
-                                      {localProj ? (
-                                        <button
-                                          onClick={() => onOpenDrawer(localProj, "overview")}
-                                          className="text-xs font-semibold text-sky-400 hover:underline cursor-pointer shrink-0"
-                                        >
-                                          {drv.projectName}
-                                        </button>
-                                      ) : (
-                                        <span className="text-xs font-semibold shrink-0">
-                                          {drv.projectName}
-                                        </span>
-                                      )}
-                                      <span className="text-xs text-[var(--text-secondary)] truncate">
-                                        — {drv.title}
-                                      </span>
-                                    </div>
-                                    <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                                      <span className="text-xs font-bold">
-                                        {formatUSD(drv.estCostUsd)}
-                                      </span>
-                                      <Badge tone="violet">{drv.sharePercent.toFixed(0)}%</Badge>
-                                    </div>
-                                  </div>
-                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] tabular-nums">
-                                    <div className="flex items-center gap-1.5">
-                                      <Badge tone="neutral">{drv.model}</Badge>
-                                      <span>{formatNumber(drv.turns)} turns</span>
-                                    </div>
-                                    <span>
-                                      {formatTokens(drv.inputTokens)} in ·{" "}
-                                      {formatTokens(drv.outputTokens)} out
+                      <div className="space-y-2 max-h-[210px] overflow-y-auto pr-1">
+                        {(selectedWindow.topDrivers || []).map((drv, idx) => {
+                          const localProj = findLocalProject(drv.projectPath, drv.projectName);
+                          return (
+                            <div
+                              key={`${drv.conversationId}-${drv.model}-${idx}`}
+                              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <div className="min-w-0 flex items-center gap-1.5">
+                                  <span className="text-[10px] font-mono text-[var(--text-muted)]">#{idx + 1}</span>
+                                  {localProj ? (
+                                    <button onClick={() => onOpenDrawer(localProj, "overview")} className="font-semibold text-sky-400 hover:underline cursor-pointer shrink-0">
+                                      {drv.projectName}
+                                    </button>
+                                  ) : drv.projectName === "General Chat" ? (
+                                    <span
+                                      title="General non-project conversation"
+                                      className="inline-flex items-center gap-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] shrink-0"
+                                    >
+                                      <MessageSquare className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                                      <span>General Chat</span>
                                     </span>
-                                  </div>
-                                  <div className="h-1 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-                                    <div
-                                      className="h-full rounded-full bg-violet-500"
-                                      style={{ width: `${Math.min(100, drv.sharePercent)}%` }}
-                                    />
-                                  </div>
+                                  ) : (
+                                    <span className="font-semibold shrink-0">{drv.projectName}</span>
+                                  )}
+                                  <span className="text-[var(--text-secondary)] truncate">— {drv.title}</span>
                                 </div>
-                              );
-                            })}
-                          </div>
-                        )}
+                                <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                                  <span className="font-bold">{formatUSD(drv.estCostUsd)}</span>
+                                  <Badge tone="violet">{drv.sharePercent.toFixed(0)}%</Badge>
+                                </div>
+                              </div>
+                              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] tabular-nums">
+                                <div className="flex items-center gap-1.5">
+                                  <Badge tone="neutral">{drv.model}</Badge>
+                                  <span>{formatNumber(drv.turns)} turns</span>
+                                </div>
+                                <span>{formatTokens(drv.inputTokens)} in · {formatTokens(drv.outputTokens)} out</span>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </>
-                  ) : null}
+                  )}
                 </div>
               </div>
             )}
           </div>
 
-          {/* Projects Breakdown + Models & Effort Breakdown */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            {/* Projects Breakdown */}
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-xs font-semibold">
-                  <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
-                  Token Usage by Project ({projList.length})
-                </div>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Click local project to open details
-                </span>
-              </div>
-
-              {projList.length === 0 ? (
-                <div className="text-xs text-[var(--text-muted)] py-8 text-center">
-                  No project token usage recorded in this period.
-                </div>
-              ) : (
-                <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-                  {projList.map((p) => {
-                    const localProj = findLocalProject(p.projectPath, p.projectName);
-                    return (
-                      <div
-                        key={`${p.projectPath || p.projectName}`}
-                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 p-2.5 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className="h-2.5 w-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: p.color || "#8b5cf6" }}
-                            />
-                            {localProj ? (
-                              <button
-                                onClick={() => onOpenDrawer(localProj, "overview")}
-                                className="text-xs font-semibold text-sky-400 hover:underline truncate cursor-pointer"
-                              >
-                                {p.projectName}
-                              </button>
-                            ) : (
-                              <span className="text-xs font-semibold truncate">{p.projectName}</span>
-                            )}
-                            {!localProj && <Badge tone="neutral">External / Global</Badge>}
-                            <Badge tone="neutral">{p.topModel}</Badge>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0 tabular-nums text-xs">
-                            <span className="font-bold">{formatUSD(p.estCostUsd)}</span>
-                            <span className="text-[11px] text-[var(--text-muted)] w-9 text-right">
-                              {p.sharePercent.toFixed(0)}%
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-                          <div
-                            className="h-full rounded-full"
-                            style={{
-                              width: `${Math.min(100, Math.max(2, p.sharePercent))}%`,
-                              backgroundColor: p.color || "#8b5cf6",
-                            }}
-                          />
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] tabular-nums">
-                          <span>
-                            {formatNumber(p.conversations)} chats · {formatNumber(p.turns)} turns ·{" "}
-                            {formatRelativeTime(p.lastActive)}
-                          </span>
-                          <span>
-                            {formatTokens(p.inputTokens)} in · {formatTokens(p.outputTokens)} out ·{" "}
-                            {formatTokens(p.cacheReadTokens)} cache ({p.cacheHitPercent.toFixed(0)}%)
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Models & Effort Breakdown */}
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-xs font-semibold">
-                  <Layers className="h-3.5 w-3.5 text-violet-400" />
-                  Models & Effort Breakdown ({modelList.length})
-                </div>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Weighted by API-equivalent token rates
-                </span>
-              </div>
-
-              {modelList.length === 0 ? (
-                <div className="text-xs text-[var(--text-muted)] py-8 text-center">
-                  No model usage recorded in this period.
-                </div>
-              ) : (
-                <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-                  {modelList.map((m) => (
-                    <div
-                      key={`${m.source}|${m.modelId}`}
-                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 p-2.5 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                          <span className="text-xs font-semibold truncate">{m.label}</span>
-                          <Badge tone={m.source === "gemini-cli" ? "sky" : "violet"}>
-                            {m.source === "gemini-cli" ? "Gemini CLI" : "Antigravity"}
-                          </Badge>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0 tabular-nums text-xs">
-                          <span className="font-bold">{formatUSD(m.estCostUsd)}</span>
-                          <span className="text-[11px] text-[var(--text-muted)] w-9 text-right">
-                            {m.sharePercent.toFixed(0)}%
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-violet-500"
-                          style={{ width: `${Math.min(100, Math.max(2, m.sharePercent))}%` }}
-                        />
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] tabular-nums">
-                        <span>
-                          {formatNumber(m.turns)} turns · ~{formatTokens(m.avgOutputPerTurn)} out/turn
-                        </span>
-                        <span>
-                          {formatTokens(m.inputTokens)} in · {formatTokens(m.outputTokens)} out ·{" "}
-                          {formatTokens(m.cacheReadTokens)} cache
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Daily Trend Bar Chart + Top Heaviest Conversations */}
+          {/* Projects + Daily Spend + Top Conversations */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-            {/* Daily Bar Chart (strict baseline separation, zero layout shift) */}
             <div className="xl:col-span-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2 min-h-[20px]">
                 <div className="flex items-center gap-1.5 text-xs font-semibold">
                   <BarChart3 className="h-3.5 w-3.5 text-emerald-500" />
-                  Daily Quota Spend
+                  Daily Value / Spend
                 </div>
                 <div className="text-[11px] text-[var(--text-secondary)] tabular-nums truncate">
                   {hoveredDaily
-                    ? `${hoveredDaily.date}: ${formatUSD(hoveredDaily.estCostUsd)} · ${formatNumber(hoveredDaily.turns)} turns · ${formatTokens(hoveredDaily.inputTokens + hoveredDaily.outputTokens)} tok`
+                    ? `${hoveredDaily.date}: ${formatUSD(hoveredDaily.estCostUsd)} · ${hoveredDaily.turns} turns`
                     : `${dailySlice.length} active day(s)`}
                 </div>
               </div>
 
               {dailySlice.length === 0 ? (
                 <div className="flex-1 flex items-center justify-center text-xs text-[var(--text-muted)] py-8">
-                  No daily usage data in this period.
+                  No daily usage data.
                 </div>
               ) : (
                 <div
                   className="flex-1 flex flex-col justify-end min-h-[180px]"
                   onMouseLeave={() => setHoveredDaily(null)}
                 >
-                  {/* Bars Row */}
-                  <div
-                    className="flex-1 flex items-end gap-1 border-b border-[var(--border-subtle)] pb-1"
-                    style={{ minHeight: 140 }}
-                  >
+                  <div className="flex-1 flex items-end gap-1 border-b border-[var(--border-subtle)] pb-1" style={{ minHeight: 140 }}>
                     {dailySlice.map((d) => {
                       const pct = Math.max(4, Math.round((d.estCostUsd / maxDailyUsd) * 100));
                       const isHigh = d.estCostUsd >= report.budget5hUsd;
@@ -1522,16 +1829,12 @@ export function AIUsageView({
                       );
                     })}
                   </div>
-                  {/* Separate Labels Row below border-b so every bar rests on exact same baseline */}
                   <div className="flex items-center gap-1 pt-1">
                     {dailySlice.map((d, idx) => {
                       const step = Math.max(1, Math.ceil(dailySlice.length / 6));
                       const showLabel = idx === 0 || idx === dailySlice.length - 1 || idx % step === 0;
                       return (
-                        <div
-                          key={d.date}
-                          className="flex-1 text-center text-[9px] text-[var(--text-muted)] tabular-nums truncate"
-                        >
+                        <div key={d.date} className="flex-1 text-center text-[9px] text-[var(--text-muted)] tabular-nums truncate">
                           {showLabel ? d.date.slice(5) : ""}
                         </div>
                       );
@@ -1541,70 +1844,119 @@ export function AIUsageView({
               )}
             </div>
 
-            {/* Top Heaviest Conversations */}
             <div className="xl:col-span-7 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-xs font-semibold">
-                  <MessageSquare className="h-3.5 w-3.5 text-amber-500" />
-                  Heaviest Conversations (Top {topConvs.length})
+                  <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
+                  Token Usage by Project ({projList.length})
                 </div>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Watch high cache-read threads for `/compact` opportunities
-                </span>
               </div>
-
-              {topConvs.length === 0 ? (
-                <div className="text-xs text-[var(--text-muted)] py-8 text-center">
-                  No conversations found in this range.
-                </div>
-              ) : (
-                <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-1">
-                  {topConvs.map((c) => {
-                    const localProj = findLocalProject(c.projectPath, c.projectName);
-                    return (
-                      <div
-                        key={c.conversationId}
-                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 px-3 py-2 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="text-xs font-medium truncate">{c.title}</span>
-                            {c.isSubagent && <Badge tone="neutral">subagent</Badge>}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)] tabular-nums">
-                            {localProj ? (
-                              <button
-                                onClick={() => onOpenDrawer(localProj, "overview")}
-                                className="text-sky-400 hover:underline font-medium cursor-pointer"
-                              >
-                                {c.projectName}
-                              </button>
-                            ) : (
-                              <span className="font-medium text-[var(--text-secondary)]">
-                                {c.projectName}
-                              </span>
-                            )}
-                            <span>·</span>
-                            <span>{c.topModel}</span>
-                            <span>·</span>
-                            <span>{formatNumber(c.turns)} turns</span>
-                            <span>·</span>
-                            <span>{formatRelativeTime(c.lastActive)}</span>
-                          </div>
+              <div className="space-y-2 max-h-[250px] overflow-y-auto pr-1">
+                {projList.map((p) => {
+                  const localProj = findLocalProject(p.projectPath, p.projectName);
+                  return (
+                    <div
+                      key={`${p.projectPath || p.projectName}`}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 p-2.5 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: p.color || "#8b5cf6" }} />
+                          {localProj ? (
+                            <button onClick={() => onOpenDrawer(localProj, "overview")} className="font-semibold text-sky-400 hover:underline truncate cursor-pointer">
+                              {p.projectName}
+                            </button>
+                          ) : p.projectName === "General Chat" ? (
+                            <span
+                              title="General non-project conversations (no workspace folder)"
+                              className="inline-flex items-center gap-1 font-semibold text-[var(--text-secondary)] truncate"
+                            >
+                              <MessageSquare className="h-3 w-3 shrink-0 opacity-75" />
+                              <span>General Chat</span>
+                            </span>
+                          ) : (
+                            <span className="font-semibold truncate">{p.projectName}</span>
+                          )}
+                          <Badge tone="neutral">{p.topModel}</Badge>
                         </div>
-
-                        <div className="text-right shrink-0 tabular-nums">
-                          <div className="text-xs font-bold">{formatUSD(c.estCostUsd)}</div>
-                          <div className="text-[10px] text-[var(--text-muted)]">
-                            {formatTokens(c.inputTokens)} in · {formatTokens(c.outputTokens)} out ·{" "}
-                            {formatTokens(c.cacheReadTokens)} cache
-                          </div>
+                        <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                          <span className="font-bold">{formatUSD(p.estCostUsd)}</span>
+                          <span className="text-[11px] text-[var(--text-muted)] w-9 text-right">{p.sharePercent.toFixed(0)}%</span>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                      <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${Math.min(100, Math.max(2, p.sharePercent))}%`, backgroundColor: p.color || "#8b5cf6" }}
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[var(--text-muted)] tabular-nums">
+                        <span>{formatNumber(p.conversations)} chats · {formatNumber(p.turns)} turns · {formatRelativeTime(p.lastActive)}</span>
+                        <span>{formatTokens(p.inputTokens)} in · {formatTokens(p.outputTokens)} out · {formatTokens(p.cacheReadTokens)} cache ({p.cacheHitPercent.toFixed(0)}%)</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Top Heaviest Conversations */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-xs font-semibold">
+                <MessageSquare className="h-3.5 w-3.5 text-amber-500" />
+                Heaviest Conversations (Top {topConvs.length})
+              </div>
+            </div>
+            <div className="space-y-1.5 max-h-[280px] overflow-y-auto pr-1">
+              {topConvs.map((c) => {
+                const localProj = findLocalProject(c.projectPath, c.projectName);
+                return (
+                  <div
+                    key={c.conversationId}
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 px-3 py-2 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                        <span className="text-xs font-medium truncate">{c.title}</span>
+                        {c.isOrchestrator && <Badge tone="violet">Orchestrator</Badge>}
+                        {c.source === "local-ai" && <Badge tone="emerald">Local AI</Badge>}
+                        {c.isSubagent && <Badge tone="neutral">subagent</Badge>}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)] tabular-nums">
+                        {localProj ? (
+                          <button onClick={() => onOpenDrawer(localProj, "overview")} className="text-sky-400 hover:underline font-medium cursor-pointer">
+                            {c.projectName}
+                          </button>
+                        ) : c.projectName === "General Chat" ? (
+                          <span
+                            title="General non-project conversation"
+                            className="inline-flex items-center gap-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]"
+                          >
+                            <MessageSquare className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                            <span>General Chat</span>
+                          </span>
+                        ) : (
+                          <span className="font-medium text-[var(--text-secondary)]">{c.projectName}</span>
+                        )}
+                        <span>·</span>
+                        <span>{c.topModel}</span>
+                        <span>·</span>
+                        <span>{formatNumber(c.turns)} turns</span>
+                        <span>·</span>
+                        <span>{formatRelativeTime(c.lastActive)}</span>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 tabular-nums">
+                      <div className="text-xs font-bold">{formatUSD(c.estCostUsd)}</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">
+                        {formatTokens(c.inputTokens)} in · {formatTokens(c.outputTokens)} out · {formatTokens(c.cacheReadTokens)} cache
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </>

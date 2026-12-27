@@ -50,10 +50,10 @@ func TestBuildActivityReportFilteringAndStreaks(t *testing.T) {
 	twoDaysAgo := now.AddDate(0, 0, -2)
 
 	// User commits across 3 consecutive days (2 on today, 1 yesterday, 1 two days ago)
-	runCommitWithDate(t, repoA, "Krzysztof Wrona", "rubikon02@gmail.com", "a1", twoDaysAgo)
-	runCommitWithDate(t, repoA, "Krzysztof Wrona", "rubikon02@gmail.com", "a2", yesterday)
-	runCommitWithDate(t, repoA, "Krzysztof Wrona", "rubikon02@gmail.com", "a3", now)
-	runCommitWithDate(t, repoB, "Krzysztof Wrona", "rubikon02@gmail.com", "b1", now)
+	runCommitWithDate(t, repoA, "Dev User", "dev@example.com", "a1", twoDaysAgo)
+	runCommitWithDate(t, repoA, "Dev User", "dev@example.com", "a2", yesterday)
+	runCommitWithDate(t, repoA, "Dev User", "dev@example.com", "a3", now)
+	runCommitWithDate(t, repoB, "Dev User", "dev@example.com", "b1", now)
 
 	// External contributor commit that should be excluded when onlyMine=true
 	runCommitWithDate(t, repoB, "Other Dev", "other@example.com", "ext", now)
@@ -62,7 +62,7 @@ func TestBuildActivityReportFilteringAndStreaks(t *testing.T) {
 		{Name: "alpha", Path: repoA, Git: types.GitInfo{HasGit: true}},
 		{Name: "beta", Path: repoB, Git: types.GitInfo{HasGit: true}},
 	}
-	id := UserIdentity{Name: "Krzysztof Wrona", Email: "rubikon02@gmail.com", GitHubUsername: "rubikon02"}
+	id := UserIdentity{Name: "Dev User", Email: "dev@example.com", GitHubUsername: "dev-user"}
 
 	mine := BuildActivityReportAt(ctx, projects, 30, true, id, now)
 	if mine.TotalCommits != 4 || mine.ActiveDays != 3 {

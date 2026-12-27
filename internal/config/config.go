@@ -17,27 +17,94 @@ func NormalizePath(p string) string {
 	return strings.ToLower(cleaned)
 }
 
-// DefaultConfig returns the initial configuration for C:\dev and rubikon02.
+// NormalizeRemoteKey normalizes a GitHub remote URL, "github.com/owner/repo", or "owner/repo"
+// into canonical lowercase "github.com/owner/repo".
+func NormalizeRemoteKey(remoteOrFullName string) string {
+	s := strings.TrimSpace(remoteOrFullName)
+	if s == "" {
+		return ""
+	}
+	s = strings.TrimSuffix(s, "/")
+	s = strings.TrimSuffix(s, ".git")
+	s = strings.TrimPrefix(s, "https://")
+	s = strings.TrimPrefix(s, "http://")
+	if strings.HasPrefix(strings.ToLower(s), "git@github.com:") {
+		s = "github.com/" + s[len("git@github.com:"):]
+	} else if strings.HasPrefix(strings.ToLower(s), "ssh://git@github.com/") {
+		s = "github.com/" + s[len("ssh://git@github.com/"):]
+	}
+	s = strings.TrimSuffix(s, ".git")
+	if !strings.Contains(s, ".") && strings.Count(s, "/") == 1 {
+		s = "github.com/" + s
+	}
+	return strings.ToLower(s)
+}
+
+// DefaultRootDir picks a sensible workspace root directory for the current machine.
+func DefaultRootDir() string {
+	if info, err := os.Stat(`C:\dev`); err == nil && info.IsDir() {
+		return `C:\dev`
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		dev := filepath.Join(home, "dev")
+		if info, err := os.Stat(dev); err == nil && info.IsDir() {
+			return dev
+		}
+		projects := filepath.Join(home, "Projects")
+		if info, err := os.Stat(projects); err == nil && info.IsDir() {
+			return projects
+		}
+		return dev
+	}
+	return `.`
+}
+
+// DefaultCategories returns the built-in neutral project categories.
+func DefaultCategories() []types.CategoryDef {
+	return []types.CategoryDef{
+		{ID: "studies", Label: "Studies", Color: "sky", Icon: "graduation-cap"},
+		{ID: "personal", Label: "Personal", Color: "emerald", Icon: "rocket"},
+		{ID: "hackathon", Label: "Hackathon / Gamejam", Color: "violet", Icon: "trophy"},
+		{ID: "team", Label: "Team / Org", Color: "amber", Icon: "users"},
+		{ID: "learning", Label: "Learning", Color: "rose", Icon: "book-open"},
+		{ID: "tools", Label: "Tools / Config", Color: "neutral", Icon: "wrench"},
+	}
+}
+
+// DefaultConfig returns a portable, neutral initial configuration.
+// GitHubUsername is intentionally left empty so it auto-detects from `gh auth status`.
 func DefaultConfig() types.AppConfig {
 	return types.AppConfig{
-		RootDirs:       []string{`C:\dev`},
-		GitHubUsername: "rubikon02",
-		ContainerDirs:  []string{},
-		HiddenDirs:     []string{},
-		PinnedDirs:     []string{},
-		Notes:          map[string]string{},
-		Tags:           map[string][]string{},
-		CustomIDEPaths:    map[string]string{},
-		Theme:             "dark",
-		AutoScanOnStartup: true,
-		Density:           "comfortable",
-		SortBy:            "totalBytes",
-		SortDesc:          true,
+		RootDirs:               []string{DefaultRootDir()},
+		GitHubUsername:         "",
+		ContainerDirs:          []string{},
+		HiddenDirs:             []string{},
+		PinnedDirs:             []string{},
+		Notes:                  map[string]string{},
+		Tags:                   map[string][]string{},
+		CustomIDEPaths:         map[string]string{},
+		Theme:                  "dark",
+		AutoScanOnStartup:      true,
+		Density:                "comfortable",
+		SortBy:                 "totalBytes",
+		SortDesc:               true,
 		ArchivedProjects:       []types.ArchivedProject{},
 		CleanupHistory:         []types.CleanupRecord{},
 		AIPlanPreset:           "pro",
-		AIQuota5hBudgetUSD:     15.0,
-		AIQuotaWeeklyBudgetUSD: 60.0,
+		AIQuota5hBudgetUSD:     25.0,
+		AIQuotaWeeklyBudgetUSD: 160.0,
+		AISubscriptionLabel:    "Google AI Pro",
+		AISubscriptionPrice:    20.0,
+		AISubscriptionCurrency: "USD",
+		AIExchangeRateToUSD:    1.0,
+		Categories:             DefaultCategories(),
+		ProjectMeta:            map[string]types.ProjectMetadata{},
+		RepoMeta:               map[string]types.ProjectMetadata{},
+		UniversityLabel:        "",
+		UniversityTag:          "",
+		PreferredAICLI:         "auto",
+		CustomAICLICommand:     "",
+		ReadmePromptTemplate:   "",
 	}
 }
 
@@ -90,11 +157,9 @@ func (s *Store) LoadConfig() (types.AppConfig, error) {
 		return DefaultConfig(), err
 	}
 	if len(cfg.RootDirs) == 0 {
-		cfg.RootDirs = []string{`C:\dev`}
+		cfg.RootDirs = []string{DefaultRootDir()}
 	}
-	if strings.TrimSpace(cfg.GitHubUsername) == "" {
-		cfg.GitHubUsername = "rubikon02"
-	}
+	cfg.GitHubUsername = strings.TrimSpace(cfg.GitHubUsername)
 	if cfg.Notes == nil {
 		cfg.Notes = map[string]string{}
 	}
@@ -123,10 +188,47 @@ func (s *Store) LoadConfig() (types.AppConfig, error) {
 		cfg.AIPlanPreset = "pro"
 	}
 	if cfg.AIQuota5hBudgetUSD <= 0 {
-		cfg.AIQuota5hBudgetUSD = 15.0
+		cfg.AIQuota5hBudgetUSD = 25.0
 	}
 	if cfg.AIQuotaWeeklyBudgetUSD <= 0 {
-		cfg.AIQuotaWeeklyBudgetUSD = 60.0
+		cfg.AIQuotaWeeklyBudgetUSD = 160.0
+	}
+	// Auto-migrate legacy pro defaults (15/60) to empirically calibrated values (25/160)
+	if cfg.AIPlanPreset == "pro" && cfg.AIQuota5hBudgetUSD == 15.0 && cfg.AIQuotaWeeklyBudgetUSD == 60.0 {
+		cfg.AIQuota5hBudgetUSD = 25.0
+		cfg.AIQuotaWeeklyBudgetUSD = 160.0
+	}
+	if strings.TrimSpace(cfg.AISubscriptionLabel) == "" {
+		cfg.AISubscriptionLabel = "Google AI Pro"
+	}
+	if cfg.AISubscriptionPrice <= 0 {
+		cfg.AISubscriptionPrice = 20.0
+	}
+	if cfg.AISubscriptionCurrency != "PLN" && cfg.AISubscriptionCurrency != "USD" && cfg.AISubscriptionCurrency != "EUR" {
+		cfg.AISubscriptionCurrency = "USD"
+	}
+	if cfg.AIExchangeRateToUSD <= 0 {
+		if cfg.AISubscriptionCurrency == "USD" {
+			cfg.AIExchangeRateToUSD = 1.0
+		} else if cfg.AISubscriptionCurrency == "EUR" {
+			cfg.AIExchangeRateToUSD = 0.92
+		} else {
+			cfg.AIExchangeRateToUSD = 4.0
+		}
+	}
+	if len(cfg.Categories) == 0 {
+		cfg.Categories = DefaultCategories()
+	}
+	if cfg.ProjectMeta == nil {
+		cfg.ProjectMeta = map[string]types.ProjectMetadata{}
+	}
+	if cfg.RepoMeta == nil {
+		cfg.RepoMeta = map[string]types.ProjectMetadata{}
+	}
+	cfg.UniversityLabel = strings.TrimSpace(cfg.UniversityLabel)
+	cfg.UniversityTag = strings.TrimSpace(cfg.UniversityTag)
+	if cfg.PreferredAICLI != "auto" && cfg.PreferredAICLI != "gemini" && cfg.PreferredAICLI != "claude" && cfg.PreferredAICLI != "codex" && cfg.PreferredAICLI != "custom" {
+		cfg.PreferredAICLI = "auto"
 	}
 	return cfg, nil
 }
@@ -147,6 +249,15 @@ func (s *Store) SaveConfig(cfg types.AppConfig) error {
 	}
 	if cfg.CleanupHistory == nil {
 		cfg.CleanupHistory = []types.CleanupRecord{}
+	}
+	if len(cfg.Categories) == 0 {
+		cfg.Categories = DefaultCategories()
+	}
+	if cfg.ProjectMeta == nil {
+		cfg.ProjectMeta = map[string]types.ProjectMetadata{}
+	}
+	if cfg.RepoMeta == nil {
+		cfg.RepoMeta = map[string]types.ProjectMetadata{}
 	}
 	return writeJSONAtomic(s.configPath(), cfg)
 }

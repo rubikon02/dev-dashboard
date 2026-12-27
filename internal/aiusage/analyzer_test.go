@@ -28,9 +28,13 @@ func TestParseModelAndCost(t *testing.T) {
 		{"gemini-4-carbon-high", "Gemini 4 Carbon", "high", 4.0, 0.20, 20.0},
 		{"gemini-4-neon-xhigh", "Gemini 4 Neon", "xhigh", 3.0, 0.15, 15.0},
 		{"gemini-4-hydrogen-medium", "Gemini 4 Hydrogen", "medium", 1.5, 0.075, 7.5},
+		{"gemini-4-hydrogen-tiered-high", "Gemini 4 Hydrogen", "high", 1.5, 0.075, 7.5},
 		{"gemini-4-helium-low", "Gemini 4 Helium", "low", 1.0, 0.05, 5.0},
-		{"gemini-3.8-flash-high", "Gemini 3.8 Flash", "high", 0.5, 0.025, 3.0},
+		{"gemini-3.8-flash-high", "Gemini 3.8 Flash", "high", 0.75, 0.075, 3.75},
 		{"gemini-2.5-pro", "Gemini 2.5 Pro", "default", 1.25, 0.125, 10.0},
+		{"system-compaction", "Context Compaction", "default", 0.75, 0.075, 3.75},
+		{"qwen4-35b", "Qwen4 35B (Local)", "default", 0.80, 0.08, 3.20},
+		{"qwen3-coder-30b", "Qwen3 Coder 30B (Local)", "default", 0.60, 0.06, 2.40},
 	}
 
 	for _, tc := range cases {
@@ -44,7 +48,6 @@ func TestParseModelAndCost(t *testing.T) {
 		}
 	}
 
-	// 1M fresh input + 10M cache + 100k output on Neon -> 3.0 + 1.5 + 1.5 = $6.00
 	cost := EstimateCostUSD("gemini-4-neon-high", 1_000_000, 10_000_000, 100_000)
 	if math.Abs(cost-6.0) > 1e-6 {
 		t.Fatalf("EstimateCostUSD got %.6f, want 6.0", cost)
@@ -56,8 +59,8 @@ func TestEmptyReportHasNoNilSlices(t *testing.T) {
 		Days:            30,
 		SourceFilter:    "all",
 		PlanPreset:      "pro",
-		Budget5hUSD:     15,
-		BudgetWeeklyUSD: 60,
+		Budget5hUSD:     25,
+		BudgetWeeklyUSD: 160,
 	})
 	raw, err := json.Marshal(rep)
 	if err != nil {
@@ -67,6 +70,12 @@ func TestEmptyReportHasNoNilSlices(t *testing.T) {
 	for _, field := range []string{
 		`"projects":null`,
 		`"models":null`,
+		`"modelFamilies":null`,
+		`"plannerModels":null`,
+		`"executorModels":null`,
+		`"plannerBreakdown":null`,
+		`"executorBreakdown":null`,
+		`"sources":null`,
 		`"daily":null`,
 		`"windows5h":null`,
 		`"weeks":null`,
@@ -88,7 +97,6 @@ func TestCollectAndAnalyzeSynthetic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Create real SQLite conversation_summaries.db inside t.TempDir()
 	dbPath := filepath.Join(agDir, "conversation_summaries.db")
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(dbPath))
 	if err != nil {
@@ -109,25 +117,20 @@ func TestCollectAndAnalyzeSynthetic(t *testing.T) {
 
 	alphaPath := `C:\dev\alpha`
 	betaPath := `C:\dev\beta`
-	gammaPath := `C:\dev\gamma`
 
-	// 1. Direct file URI for alpha
-	// 2. Subagent with empty workspace_uris inheriting alpha via parent_conversation_id
-	// 3. Worktree URI referencing beta
 	_, err = db.Exec(`
 		INSERT INTO conversation_summaries (conversation_id, title, workspace_uris, project_id, parent_conversation_id) VALUES
-		('conv-alpha', 'Refactor Auth', '["file:///c%3A/dev/alpha"]', 'proj-a', ''),
-		('conv-sub',   '',              '[]',                         '',       'conv-alpha'),
-		('conv-beta',  'Heavy Burst',   '["file:///c%3A/users/test/.gemini/antigravity/worktrees/beta/feat-1"]', 'proj-b', '');
+		('conv-orch', 'Plan Feature', '["file:///c%3A/dev/alpha"]', 'proj-a', ''),
+		('conv-sub',  '',             '[]',                         '',       'conv-orch'),
+		('conv-beta', 'Heavy Burst',  '["file:///c%3A/users/test/.gemini/antigravity/worktrees/beta/feat-1"]', 'proj-b', '');
 	`)
 	if err != nil {
 		t.Fatalf("insert summaries: %v", err)
 	}
 	_ = db.Close()
 
-	now := time.Date(2026, 12, 19, 15, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 12, 27, 1, 0, 0, 0, time.UTC)
 
-	// Write synthetic Antigravity transcripts
 	writeTranscript := func(convID string, lines []string) {
 		p := filepath.Join(agDir, "brain", convID, ".system_generated", "logs", "transcript.jsonl")
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -138,133 +141,129 @@ func TestCollectAndAnalyzeSynthetic(t *testing.T) {
 		}
 	}
 
-	// Active 5h window turns on alpha (Hydrogen Medium, 25 turns -> triggers upgrade opportunity)
-	var alphaLines []string
-	for i := 0; i < 25; i++ {
-		ts := now.Add(-4*time.Hour + time.Duration(i*5)*time.Minute).Format(time.RFC3339)
-		alphaLines = append(alphaLines, `{"model":"gemini-4-hydrogen-medium","created_at":"`+ts+`","input_tokens":80000,"cache_read_tokens":500000,"output_tokens":6000}`)
+	// Orchestrator conversation: Neon High planner + Helium High executor + CHECKPOINT compaction
+	var orchLines []string
+	orchLines = append(orchLines, `{"type":"PLANNER_RESPONSE","model":"gemini-4-neon-high","created_at":"`+now.Add(-20*time.Minute).Format(time.RFC3339)+`","input_tokens":100000,"cache_read_tokens":200000,"output_tokens":5000,"tool_calls":[{"name":"exit_plan_mode"}]}`)
+	for i := 0; i < 10; i++ {
+		ts := now.Add(-15*time.Minute + time.Duration(i)*time.Minute).Format(time.RFC3339)
+		orchLines = append(orchLines, `{"type":"PLANNER_RESPONSE","model":"gemini-helium-high","created_at":"`+ts+`","input_tokens":80000,"cache_read_tokens":400000,"output_tokens":6000}`)
 	}
-	writeTranscript("conv-alpha", alphaLines)
+	orchLines = append(orchLines, `{"type":"CHECKPOINT","model":"","created_at":"`+now.Add(-2*time.Minute).Format(time.RFC3339)+`","input_tokens":500000,"cache_read_tokens":0,"output_tokens":4000}`)
+	writeTranscript("conv-orch", orchLines)
 
-	// Subagent turn 1 hour ago -> should attribute to alpha!
+	// Subagent turn inheriting alpha
 	writeTranscript("conv-sub", []string{
-		`{"model":"gemini-4-hydrogen-high","created_at":"` + now.Add(-1*time.Hour).Format(time.RFC3339) + `","input_tokens":100000,"cache_read_tokens":200000,"output_tokens":10000}`,
+		`{"type":"PLANNER_RESPONSE","model":"gemini-4-hydrogen-tiered-high","created_at":"` + now.Add(-10*time.Minute).Format(time.RFC3339) + `","input_tokens":100000,"cache_read_tokens":200000,"output_tokens":10000}`,
 	})
 
-	// Historical 5h cap burst 30 hours ago on beta (Neon XHigh -> > $15 in one 5h window)
-	var betaLines []string
-	for i := 0; i < 20; i++ {
-		ts := now.Add(-30*time.Hour + time.Duration(i*4)*time.Minute).Format(time.RFC3339)
-		betaLines = append(betaLines, `{"model":"gemini-4-neon-xhigh","created_at":"`+ts+`","input_tokens":150000,"cache_read_tokens":400000,"output_tokens":30000}`)
-	}
-	writeTranscript("conv-beta", betaLines)
-
-	// Write synthetic Gemini CLI session for gamma
-	cliDir := filepath.Join(tmpHome, "tmp", "gamma-alias")
-	if err := os.MkdirAll(filepath.Join(cliDir, "chats"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(cliDir, ".project_root"), []byte(gammaPath+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cliJSON := `{
-		"sessionId": "cli-sess-1",
-		"startTime": "` + now.Add(-10*24*time.Hour).Format(time.RFC3339) + `",
-		"messages": [
-			{"type":"user","timestamp":"` + now.Add(-10*24*time.Hour).Format(time.RFC3339) + `","content":"Fix shader compilation"},
-			{"type":"gemini","timestamp":"` + now.Add(-10*24*time.Hour+time.Minute).Format(time.RFC3339) + `","model":"gemini-2.5-pro","tokens":{"input":200000,"cached":150000,"output":20000,"thoughts":10000,"tool":0,"total":230000}}
-		]
-	}`
-	if err := os.WriteFile(filepath.Join(cliDir, "chats", "session-1.json"), []byte(cliJSON), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	// Expired cycle 7 hours ago on beta (should NOT be counted in active 5h cycle!)
+	writeTranscript("conv-beta", []string{
+		`{"type":"PLANNER_RESPONSE","model":"gemini-4-neon-xhigh","created_at":"` + now.Add(-7*time.Hour).Format(time.RFC3339) + `","input_tokens":150000,"cache_read_tokens":400000,"output_tokens":30000}`,
+	})
 
 	localProjects := []types.Project{
 		{Name: "alpha", Path: alphaPath},
 		{Name: "beta", Path: betaPath},
-		{Name: "gamma", Path: gammaPath},
 	}
 
 	c := NewCollector()
-	events, summary, err := c.Collect(context.Background(), tmpHome, localProjects)
+	events, _, err := c.CollectAntigravityOnly(context.Background(), tmpHome, localProjects)
 	if err != nil {
 		t.Fatalf("Collect error: %v", err)
 	}
-	if len(events) != 47 { // 25 + 1 + 20 + 1
-		t.Fatalf("expected 47 events, got %d (%s)", len(events), summary)
+	if len(events) != 14 {
+		t.Fatalf("expected 14 events, got %d", len(events))
 	}
 
-	// Verify subagent inherited alpha
-	foundSub := false
+	// Verify CHECKPOINT resolved to system-compaction (no empty model)
+	foundCompaction := false
 	for _, ev := range events {
-		if ev.ConversationID == "conv-sub" {
-			foundSub = true
-			if !ev.IsSubagent || ev.ProjectName != "alpha" || !ev.MappedToLocal {
-				t.Errorf("subagent attribution wrong: %+v", ev)
+		if ev.ModelID == "" {
+			t.Errorf("unexpected empty ModelID: %+v", ev)
+		}
+		if ev.ModelID == "system-compaction" {
+			foundCompaction = true
+		}
+	}
+	if !foundCompaction {
+		t.Error("expected CHECKPOINT turn to map to system-compaction")
+	}
+
+	// Synthetic OpenCode local AI turn
+	ocDB := filepath.Join(t.TempDir(), "opencode.db")
+	odb, err := sql.Open("sqlite", "file:"+filepath.ToSlash(ocDB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = odb.Exec(`CREATE TABLE session_v2 (id TEXT, directory TEXT, title TEXT, model TEXT);`)
+	_, _ = odb.Exec(`CREATE TABLE session_message (session_id TEXT, type TEXT, time_created INTEGER, data TEXT);`)
+	_, _ = odb.Exec(`INSERT INTO session_v2 VALUES ('ses-1', 'C:/dev/alpha', 'Local Review', '{"id":"qwen4-35b","providerID":"local-ai"}');`)
+	msgJSON := `{"time":{"created":` + strings.TrimSpace(`1798329000000`) + `},"model":{"id":"qwen4-35b","providerID":"local-ai"},"tokens":{"input":100000,"output":10000,"reasoning":0,"cache":{"read":500000,"write":0}}}`
+	_, _ = odb.Exec(`INSERT INTO session_message VALUES ('ses-1', 'assistant', 1798329000000, ?);`, msgJSON)
+	_ = odb.Close()
+
+	ocEvents, ocCount := collectOpenCodeDB(context.Background(), ocDB, localProjects)
+	if ocCount != 1 || len(ocEvents) != 1 {
+		t.Fatalf("expected 1 opencode event, got count=%d len=%d", ocCount, len(ocEvents))
+	}
+	ocEvents[0].Timestamp = now.Add(-5 * time.Minute)
+	all := append(events, ocEvents...)
+
+	rep := BuildReport(all, ReportOptions{
+		Days:              30,
+		SourceFilter:      "all",
+		PlanPreset:        "pro",
+		Budget5hUSD:       25.0,
+		BudgetWeeklyUSD:   160.0,
+		SubLabel:          "Google AI Pro (Student)",
+		SubPrice:          23.99,
+		SubCurrency:       "PLN",
+		ExchangeRateToUSD: 4.0,
+		Now:               now,
+	})
+
+	// Active 5h cycle should ONLY include the 13 recent cloud turns (NOT the expired 7h-ago beta turn, NOT local AI)
+	if rep.Current5h.Turns != 13 {
+		t.Errorf("Current5h.Turns = %d, want 13", rep.Current5h.Turns)
+	}
+	if rep.Current5h.ResetInMinutes <= 0 {
+		t.Errorf("expected positive ResetInMinutes, got %d", rep.Current5h.ResetInMinutes)
+	}
+
+	// Orchestrator stats populated with positive savings
+	if rep.Orchestrator.Conversations != 1 || rep.Orchestrator.PlannerTurns != 1 || rep.Orchestrator.ExecutorTurns != 10 {
+		t.Errorf("unexpected Orchestrator stats: %+v", rep.Orchestrator)
+	}
+	if rep.Orchestrator.EstimatedSavedUSD <= 0 {
+		t.Errorf("expected positive Orchestrator savings, got %.2f", rep.Orchestrator.EstimatedSavedUSD)
+	}
+	if len(rep.Orchestrator.PlannerBreakdown) == 0 || len(rep.Orchestrator.ExecutorBreakdown) == 0 {
+		t.Errorf("expected non-empty Orchestrator breakdowns: planner=%v executor=%v",
+			rep.Orchestrator.PlannerBreakdown, rep.Orchestrator.ExecutorBreakdown)
+	}
+
+	// Local AI summary populated & separate from cloud quota
+	if rep.LocalAI.Turns != 1 || rep.LocalAI.CloudEquivalentUSD <= 0 {
+		t.Errorf("unexpected LocalAI summary: %+v", rep.LocalAI)
+	}
+
+	// ModelFamilies groups Neon XHigh + Neon High under "Gemini 4 Neon"
+	foundNeon := false
+	for _, f := range rep.ModelFamilies {
+		if f.Family == "Gemini 4 Neon" {
+			foundNeon = true
+			if len(f.Efforts) != 2 {
+				t.Errorf("expected 2 Neon efforts (xhigh, high), got %d: %+v", len(f.Efforts), f.Efforts)
 			}
 		}
 	}
-	if !foundSub {
-		t.Fatal("missing conv-sub event")
+	if !foundNeon {
+		t.Error("expected Gemini 4 Neon family group")
 	}
 
-	// Verify BuildReport (30 days, all sources)
-	rep := BuildReport(events, ReportOptions{
-		Days:            30,
-		SourceFilter:    "all",
-		PlanPreset:      "pro",
-		Budget5hUSD:     15.0,
-		BudgetWeeklyUSD: 60.0,
-		SourcesSummary:  summary,
-		Now:             now,
-	})
-
-	if rep.TotalConversations != 4 {
-		t.Errorf("TotalConversations = %d, want 4", rep.TotalConversations)
-	}
-	if len(rep.Projects) != 3 {
-		t.Errorf("len(Projects) = %d, want 3", len(rep.Projects))
-	}
-	// Live 5h window should include alpha (25 turns) + subagent (1 turn) = 26 turns
-	if rep.Current5h.Turns != 26 {
-		t.Errorf("Current5h.Turns = %d, want 26", rep.Current5h.Turns)
-	}
-	if rep.Current5h.NextDropInMinutes <= 0 || rep.Current5h.NextDropUSD <= 0 {
-		t.Errorf("expected positive NextDropInMinutes/NextDropUSD, got %d / %.2f",
-			rep.Current5h.NextDropInMinutes, rep.Current5h.NextDropUSD)
-	}
-	if len(rep.Current5h.TopDrivers) == 0 {
-		t.Error("expected Current5h.TopDrivers to be populated")
-	}
-	// Historical beta burst exceeds $15 cap
-	if rep.Capped5hWindows < 1 || rep.Heavy5hWindows < 1 {
-		t.Errorf("expected >=1 capped & heavy 5h window, got capped=%d heavy=%d peak5h=%.2f",
-			rep.Capped5hWindows, rep.Heavy5hWindows, rep.Peak5hUSD)
-	}
-	if len(rep.Recommendations) == 0 {
-		t.Error("expected at least 1 recommendation")
-	}
-
-	// Verify source filter "gemini-cli"
-	cliRep := BuildReport(events, ReportOptions{
-		Days:         30,
-		SourceFilter: "gemini-cli",
-		Now:          now,
-	})
-	if cliRep.TotalTurns != 1 || len(cliRep.Projects) != 1 || cliRep.Projects[0].ProjectName != "gamma" {
-		t.Errorf("gemini-cli source filter mismatch: turns=%d projects=%+v", cliRep.TotalTurns, cliRep.Projects)
-	}
-
-	// Verify single project summary
-	alphaSum := BuildProjectSummary(events, alphaPath)
-	if alphaSum.Conversations != 2 || alphaSum.Turns != 26 {
-		t.Errorf("BuildProjectSummary(alpha) = %+v, want 2 convs & 26 turns", alphaSum)
-	}
-
-	// Verify cache hit on second Collect call returns identical event count
-	events2, _, err := c.Collect(context.Background(), tmpHome, localProjects)
-	if err != nil || len(events2) != len(events) {
-		t.Errorf("second Collect mismatch: err=%v len=%d", err, len(events2))
+	// ROI multiplier > 0
+	if rep.ROI.ValueMultiplier <= 0 || rep.ROI.CombinedMultiplier < rep.ROI.ValueMultiplier {
+		t.Errorf("unexpected ROI: %+v", rep.ROI)
 	}
 }
 
@@ -288,13 +287,125 @@ func TestSmokeRealLocalGeminiHome(t *testing.T) {
 		t.Errorf("Collect took too long: %v", elapsed)
 	}
 	rep := BuildReport(events, ReportOptions{
-		Days:            0,
-		SourceFilter:    "all",
-		PlanPreset:      "pro",
-		Budget5hUSD:     15.0,
-		BudgetWeeklyUSD: 60.0,
-		SourcesSummary:  summary,
+		Days:              30,
+		SourceFilter:      "all",
+		PlanPreset:        "pro",
+		Budget5hUSD:       25.0,
+		BudgetWeeklyUSD:   160.0,
+		SubLabel:          "Google AI Pro (Student)",
+		SubPrice:          23.99,
+		SubCurrency:       "PLN",
+		ExchangeRateToUSD: 4.0,
 	})
-	t.Logf("Parsed %s in %v -> %d turns, %d convs, %d 5h windows, est $%.2f, %d recs",
-		summary, elapsed, rep.TotalTurns, rep.TotalConversations, rep.Total5hWindows, rep.EstTotalCostUSD, len(rep.Recommendations))
+	t.Logf("Parsed %s in %v -> %d turns, 5h=$%.2f/$%.2f (reset %dm), wk=$%.2f/$%.2f, orch=%d convs ($%.2f saved), local=%d turns ($%.2f saved), ROI=%.1fx",
+		summary, elapsed, rep.TotalTurns, rep.Current5h.EstCostUSD, rep.Budget5hUSD, rep.Current5h.ResetInMinutes,
+		rep.CurrentWeek.EstCostUSD, rep.BudgetWeeklyUSD, rep.Orchestrator.Conversations, rep.Orchestrator.EstimatedSavedUSD,
+		rep.LocalAI.Turns, rep.LocalAI.CloudEquivalentUSD, rep.ROI.ValueMultiplier)
+}
+
+func TestTranscriptProjectInferenceAndGeneralChat(t *testing.T) {
+	tmpHome := t.TempDir()
+	agDir := filepath.Join(tmpHome, "antigravity")
+	if err := os.MkdirAll(filepath.Join(agDir, "brain"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	dbPath := filepath.Join(agDir, "conversation_summaries.db")
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(dbPath))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	_, err = db.Exec(`
+		CREATE TABLE conversation_summaries (
+			conversation_id TEXT PRIMARY KEY,
+			title TEXT,
+			workspace_uris TEXT,
+			project_id TEXT,
+			parent_conversation_id TEXT,
+			spawner_conversation_id TEXT
+		);
+	`)
+	if err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+
+	// Ensure outside-of-project NEVER cross-contaminates via projectIDToPath
+	_, err = db.Exec(`INSERT INTO conversation_summaries VALUES ('c-ws', 'Has WS', '["file:///C:/dev/alpha"]', 'outside-of-project', '', '')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO conversation_summaries VALUES ('c-inf', 'Local AI Setup', '', 'outside-of-project', '', '')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO conversation_summaries VALUES ('c-gen', 'GPU Advice', '', 'outside-of-project', '', '')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO conversation_summaries VALUES ('c-tie', 'Mention Two', '', 'outside-of-project', '', '')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO conversation_summaries VALUES ('c-bnd', 'Boundary Check', '', 'outside-of-project', '', '')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	writeTranscript := func(id, content string) {
+		dir := filepath.Join(agDir, "brain", id, ".system_generated", "logs")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "transcript.jsonl"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	turnLine := `{"type":"ASSISTANT","model":"gemini-4-helium-high","created_at":"2026-12-27T10:00:00Z","input_tokens":1000,"cache_read_tokens":500,"output_tokens":200}` + "\n"
+	writeTranscript("c-ws", turnLine)
+	writeTranscript("c-inf",
+		`{"type":"TOOL","text":"reading C:\\dev\\local-ai-stack\\docker-compose.yml"}`+"\n"+
+			`{"type":"TOOL","text":"editing C:/dev/local-ai-stack/config/llama-swap.yaml"}`+"\n"+
+			turnLine)
+	writeTranscript("c-gen",
+		`{"type":"USER","text":"What GPU should I buy for 1080p gaming?"}`+"\n"+
+			turnLine)
+	writeTranscript("c-tie",
+		`{"type":"TOOL","text":"checked C:\\dev\\alpha\\README.md"}`+"\n"+
+			`{"type":"TOOL","text":"checked C:\\dev\\local-ai-stack\\README.md"}`+"\n"+
+			turnLine)
+	writeTranscript("c-bnd",
+		`{"type":"TOOL","text":"reading C:\\dev\\alpha-other\\main.go"}`+"\n"+
+			`{"type":"TOOL","text":"editing C:\\dev\\alpha-other\\util.go"}`+"\n"+
+			turnLine)
+
+	localProjects := []types.Project{
+		{Name: "alpha", Path: `C:\dev\alpha`},
+		{Name: "local-ai-stack", Path: `C:\dev\local-ai-stack`},
+	}
+
+	col := NewCollector()
+	events, _, err := col.CollectAntigravityOnly(context.Background(), tmpHome, localProjects)
+	if err != nil {
+		t.Fatalf("CollectAntigravityOnly failed: %v", err)
+	}
+
+	got := map[string]TurnEvent{}
+	for _, ev := range events {
+		got[ev.ConversationID] = ev
+	}
+
+	if ev := got["c-inf"]; ev.ProjectName != "local-ai-stack" || !ev.MappedToLocal {
+		t.Errorf("c-inf expected local-ai-stack (mapped=true), got %q (path=%q, mapped=%v)", ev.ProjectName, ev.ProjectPath, ev.MappedToLocal)
+	}
+	if ev := got["c-gen"]; ev.ProjectName != "General Chat" || ev.MappedToLocal || ev.ProjectPath != "" {
+		t.Errorf("c-gen expected General Chat (mapped=false), got %q (path=%q, mapped=%v)", ev.ProjectName, ev.ProjectPath, ev.MappedToLocal)
+	}
+	if ev := got["c-tie"]; ev.ProjectName != "General Chat" || ev.MappedToLocal {
+		t.Errorf("c-tie expected General Chat (tie), got %q (mapped=%v)", ev.ProjectName, ev.MappedToLocal)
+	}
+	if ev := got["c-bnd"]; ev.ProjectName != "General Chat" || ev.MappedToLocal {
+		t.Errorf("c-bnd expected General Chat (boundary check), got %q (mapped=%v)", ev.ProjectName, ev.MappedToLocal)
+	}
 }

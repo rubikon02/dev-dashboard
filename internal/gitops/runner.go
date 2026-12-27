@@ -7,8 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
+
+	"dev-dashboard/internal/sysproc"
 )
 
 func runGit(ctx context.Context, timeout time.Duration, dir string, args ...string) (string, error) {
@@ -20,7 +21,7 @@ func runGit(ctx context.Context, timeout time.Duration, dir string, args ...stri
 	fullArgs = append(fullArgs, args...)
 
 	cmd := exec.CommandContext(cctx, "git", fullArgs...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	cmd.Env = append(os.Environ(),
 		"GIT_TERMINAL_PROMPT=0",
 		"GCM_INTERACTIVE=never",

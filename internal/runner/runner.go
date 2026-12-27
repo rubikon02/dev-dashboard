@@ -2,29 +2,59 @@ package runner
 
 import (
 	"bufio"
-	"bytes"
 	"context"
-	"encoding/csv"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"html"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"dev-dashboard/internal/config"
+	"dev-dashboard/internal/sysproc"
 	"dev-dashboard/internal/types"
 )
 
-var urlDetectRe = regexp.MustCompile(`https?://(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0):\d{2,5}(?:/[^\s"'<>]*)?`)
+var (
+	urlDetectRe    = regexp.MustCompile(`https?://(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0):\d{2,5}(?:/[^\s"'<>]*)?`)
+	htmlCommentRe  = regexp.MustCompile(`<!--[\s\S]*?-->`)
+	htmlTitleRe    = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+	whitespaceRe   = regexp.MustCompile(`\s+`)
+)
+
+var systemProcessNames = map[string]bool{
+	"svchost.exe":               true,
+	"vmms.exe":                  true,
+	"spoolsv.exe":               true,
+	"onedrive.sync.service.exe": true,
+	"tailscaled.exe":            true,
+	"system":                    true,
+	"lsass.exe":                 true,
+	"services.exe":              true,
+	"wininit.exe":               true,
+}
+
+var chainStopNames = map[string]bool{
+	"explorer.exe": true,
+	"services.exe": true,
+	"svchost.exe":  true,
+	"wininit.exe":  true,
+}
+
+type procMeta struct {
+	PID            int
+	PPID           int
+	Name           string
+	ExecutablePath string
+	CommandLine    string
+}
 
 // DetectScripts discovers runnable dev/build/test scripts in projectPath (or immediate subfolder).
 func DetectScripts(projectPath string) []types.RunnableScript {
@@ -172,9 +202,9 @@ func (m *Manager) StartScript(projectPath, scriptID string) (types.RunningProces
 		execCmdStr = execCmdStr[:idx]
 	}
 
-	cmd := exec.Command("cmd.exe", "/c", execCmdStr)
+	cmd := buildShellCommand(execCmdStr)
 	cmd.Dir = clean
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	cmd.Env = append(os.Environ(), "FORCE_COLOR=0", "NO_COLOR=1")
 
 	stdoutPipe, err := cmd.StdoutPipe()
@@ -308,101 +338,302 @@ func (m *Manager) emitSnapshot(mp *managedProcess) {
 	m.emitFn(cp)
 }
 
-// ListActiveDevPorts parses `netstat -ano -p TCP` for listening localhost dev ports (>=1024 and <49152).
-func ListActiveDevPorts(ctx context.Context) ([]types.ListeningPort, error) {
-	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+// ListActiveDevPorts discovers listening localhost TCP ports, resolves owning processes/projects,
+// and classifies them into web/api/tcp/system via fast HTTP probing.
+func ListActiveDevPorts(ctx context.Context, projects []types.Project, rootDirs []string) ([]types.ListeningPort, error) {
+	cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(cctx, "netstat", "-ano", "-p", "TCP")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
-	if err := cmd.Run(); err != nil {
+	rawPorts, err := listRawListeningPorts(cctx)
+	if err != nil {
 		return []types.ListeningPort{}, err
 	}
 
-	pidNames := resolvePIDNames(cctx)
+	procTable := resolveProcessTable(cctx)
 	seen := map[string]bool{}
-	ports := make([]types.ListeningPort, 0)
+	ports := make([]types.ListeningPort, 0, len(rawPorts))
 
-	sc := bufio.NewScanner(&stdout)
-	for sc.Scan() {
-		fields := strings.Fields(sc.Text())
-		if len(fields) < 5 || fields[0] != "TCP" || !strings.EqualFold(fields[3], "LISTENING") {
-			continue
-		}
-		localAddr := fields[1]
-		colon := strings.LastIndex(localAddr, ":")
-		if colon < 0 {
-			continue
-		}
-		host := localAddr[:colon]
-		portNum, err := strconv.Atoi(localAddr[colon+1:])
-		if err != nil || portNum < 1024 || portNum >= 49152 {
-			continue
-		}
-		pid, err := strconv.Atoi(fields[4])
-		if err != nil || pid <= 4 {
-			continue
-		}
-		key := fmt.Sprintf("%d:%d", portNum, pid)
+	for _, rp := range rawPorts {
+		key := fmt.Sprintf("%d:%d", rp.port, rp.pid)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
 
-		procName := pidNames[pid]
+		pm := procTable[rp.pid]
+		procName := pm.Name
 		if procName == "" {
-			procName = fmt.Sprintf("PID %d", pid)
+			procName = rp.fallbackName
 		}
+		if procName == "" {
+			procName = fmt.Sprintf("PID %d", rp.pid)
+		}
+		projName, projPath := matchProjectFromProcessChain(rp.pid, procTable, projects, rootDirs)
+		cmdLine := pm.CommandLine
+		if len(cmdLine) > 260 {
+			cmdLine = cmdLine[:260] + "…"
+		}
+
 		ports = append(ports, types.ListeningPort{
-			Port:        portNum,
-			Address:     host,
-			PID:         pid,
+			Port:        rp.port,
+			Address:     rp.address,
+			PID:         rp.pid,
 			ProcessName: procName,
-			URL:         fmt.Sprintf("http://localhost:%d", portNum),
+			URL:         fmt.Sprintf("http://localhost:%d", rp.port),
+			Kind:        "tcp",
+			ProjectName: projName,
+			ProjectPath: projPath,
+			Executable:  pm.ExecutablePath,
+			CommandLine: cmdLine,
 		})
 	}
+
+	// Parallel HTTP/HTML probing with bounded concurrency
+	client := &http.Client{Timeout: 400 * time.Millisecond}
+	sem := make(chan struct{}, 10)
+	var wg sync.WaitGroup
+	for i := range ports {
+		lowerName := strings.ToLower(ports[i].ProcessName)
+		if systemProcessNames[lowerName] {
+			ports[i].Kind = "system"
+			continue
+		}
+		lowerCmd := strings.ToLower(ports[i].CommandLine)
+		if (lowerName == "chrome.exe" || lowerName == "msedge.exe") && strings.Contains(lowerCmd, "--remote-debugging-port") {
+			ports[i].Kind = "api"
+			ports[i].PageTitle = "DevTools Protocol"
+			continue
+		}
+
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			probeListeningPort(cctx, client, &ports[idx])
+		}(i)
+	}
+	wg.Wait()
+
+	kindRank := func(k string) int {
+		switch k {
+		case "web":
+			return 0
+		case "api":
+			return 1
+		case "tcp":
+			return 2
+		case "system":
+			return 3
+		default:
+			return 4
+		}
+	}
 	sort.Slice(ports, func(i, j int) bool {
+		ri, rj := kindRank(ports[i].Kind), kindRank(ports[j].Kind)
+		if ri != rj {
+			return ri < rj
+		}
+		hi, hj := ports[i].ProjectPath != "", ports[j].ProjectPath != ""
+		if hi != hj {
+			return hi
+		}
 		return ports[i].Port < ports[j].Port
 	})
 	return ports, nil
 }
 
-// KillPID terminates a process tree by PID (refuses system PIDs <= 100).
-func KillPID(pid int) error {
-	if pid <= 100 {
-		return errors.New("refusing to kill protected system PID")
+func probeListeningPort(ctx context.Context, client *http.Client, lp *types.ListeningPort) {
+	urls := []string{fmt.Sprintf("http://127.0.0.1:%d/", lp.Port)}
+	if strings.Contains(lp.Address, "::1") {
+		urls = append(urls, fmt.Sprintf("http://[::1]:%d/", lp.Port))
 	}
-	kill := exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(pid))
-	kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	return kill.Run()
-}
 
-func resolvePIDNames(ctx context.Context) map[int]string {
-	out := map[int]string{}
-	cmd := exec.CommandContext(ctx, "tasklist", "/FO", "CSV", "/NH")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
-	if err := cmd.Run(); err != nil {
-		return out
-	}
-	r := csv.NewReader(&stdout)
-	rows, err := r.ReadAll()
-	if err != nil {
-		return out
-	}
-	for _, row := range rows {
-		if len(row) < 2 {
+	var lastErr error
+	for _, u := range urls {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			lastErr = err
 			continue
 		}
-		pid, err := strconv.Atoi(strings.TrimSpace(row[1]))
-		if err == nil {
-			out[pid] = row[0]
+		req.Header.Set("User-Agent", "DevDashboard/1.0")
+		resp, err := client.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
 		}
+		ct := resp.Header.Get("Content-Type")
+		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
+		_ = resp.Body.Close()
+
+		lp.HTTPStatus = resp.StatusCode
+		if semi := strings.Index(ct, ";"); semi >= 0 {
+			lp.ContentType = strings.TrimSpace(ct[:semi])
+		} else {
+			lp.ContentType = strings.TrimSpace(ct)
+		}
+		lp.Kind = classifyHTTPProbe(resp.StatusCode, ct, nil)
+		if lp.Kind == "web" {
+			lp.PageTitle = extractHTMLTitle(string(bodyBytes))
+		}
+		return
 	}
-	return out
+	lp.Kind = classifyHTTPProbe(0, "", lastErr)
+}
+
+func classifyHTTPProbe(status int, contentType string, err error) string {
+	if err != nil {
+		return "tcp"
+	}
+	ct := strings.ToLower(contentType)
+	if (strings.Contains(ct, "text/html") || strings.Contains(ct, "application/xhtml")) && status < 500 {
+		return "web"
+	}
+	return "api"
+}
+
+func extractHTMLTitle(body string) string {
+	if body == "" {
+		return ""
+	}
+	cleaned := htmlCommentRe.ReplaceAllString(body, "")
+	m := htmlTitleRe.FindStringSubmatch(cleaned)
+	if len(m) < 2 {
+		return ""
+	}
+	title := html.UnescapeString(m[1])
+	title = strings.TrimSpace(whitespaceRe.ReplaceAllString(title, " "))
+	runes := []rune(title)
+	if len(runes) > 64 {
+		return string(runes[:64]) + "…"
+	}
+	return title
+}
+
+type rawListeningPort struct {
+	port         int
+	address      string
+	pid          int
+	fallbackName string
+}
+
+func normalizeForMatch(s string) string {
+	return strings.ToLower(strings.ReplaceAll(s, "/", `\`))
+}
+
+func containsPathWithBoundary(haystack, needle string) bool {
+	if needle == "" || haystack == "" {
+		return false
+	}
+	idx := 0
+	for {
+		pos := strings.Index(haystack[idx:], needle)
+		if pos < 0 {
+			return false
+		}
+		end := idx + pos + len(needle)
+		if end == len(haystack) {
+			return true
+		}
+		ch := haystack[end]
+		if ch == '\\' || ch == '"' || ch == '\'' || ch == ' ' || ch == '\t' || ch == ',' || ch == ';' || ch == ')' {
+			return true
+		}
+		idx += pos + 1
+	}
+}
+
+func matchProjectFromProcessChain(pid int, procs map[int]procMeta, projects []types.Project, rootDirs []string) (string, string) {
+	type normProj struct {
+		name string
+		path string
+		norm string
+	}
+	sortedProjects := make([]normProj, 0, len(projects))
+	for _, p := range projects {
+		if p.Path == "" {
+			continue
+		}
+		clean := filepath.Clean(p.Path)
+		sortedProjects = append(sortedProjects, normProj{
+			name: p.Name,
+			path: clean,
+			norm: strings.TrimRight(normalizeForMatch(clean), `\`),
+		})
+	}
+	sort.Slice(sortedProjects, func(i, j int) bool {
+		return len(sortedProjects[i].norm) > len(sortedProjects[j].norm)
+	})
+
+	normRoots := make([]struct {
+		raw  string
+		norm string
+	}, 0, len(rootDirs))
+	for _, r := range rootDirs {
+		if strings.TrimSpace(r) == "" {
+			continue
+		}
+		clean := strings.TrimRight(filepath.Clean(r), `\`)
+		normRoots = append(normRoots, struct {
+			raw  string
+			norm string
+		}{raw: clean, norm: strings.ToLower(strings.ReplaceAll(clean, "/", `\`)) + `\`})
+	}
+
+	curPID := pid
+	for hop := 0; hop < 5 && curPID > 4; hop++ {
+		pm, ok := procs[curPID]
+		if !ok {
+			break
+		}
+		if hop > 0 && chainStopNames[strings.ToLower(pm.Name)] {
+			break
+		}
+		exeNorm := normalizeForMatch(pm.ExecutablePath)
+		cmdNorm := normalizeForMatch(pm.CommandLine)
+
+		// 1. Check known scanned projects (longest prefix wins)
+		for _, sp := range sortedProjects {
+			if containsPathWithBoundary(exeNorm, sp.norm) || containsPathWithBoundary(cmdNorm, sp.norm) {
+				return sp.name, sp.path
+			}
+		}
+
+		// 2. Fallback: extract `<rootDir>\<folder>` directly
+		for _, nr := range normRoots {
+			for _, src := range []string{exeNorm, cmdNorm} {
+				pos := strings.Index(src, nr.norm)
+				if pos < 0 {
+					continue
+				}
+				rest := src[pos+len(nr.norm):]
+				sep := strings.IndexAny(rest, `\"' `)
+				if sep < 0 {
+					sep = len(rest)
+				}
+				folder := strings.TrimSpace(rest[:sep])
+				if folder != "" {
+					// Preserve original casing from raw string when possible
+					rawSrc := pm.ExecutablePath
+					if src == cmdNorm {
+						rawSrc = pm.CommandLine
+					}
+					rawNorm := strings.ReplaceAll(rawSrc, "/", `\`)
+					if pos+len(nr.norm)+len(folder) <= len(rawNorm) {
+						origFolder := rawNorm[pos+len(nr.norm) : pos+len(nr.norm)+len(folder)]
+						return origFolder, filepath.Join(nr.raw, origFolder)
+					}
+					return folder, filepath.Join(nr.raw, folder)
+				}
+			}
+		}
+
+		if pm.PPID == curPID {
+			break
+		}
+		curPID = pm.PPID
+	}
+	return "", ""
 }
 
 func findPkgDir(root string) string {

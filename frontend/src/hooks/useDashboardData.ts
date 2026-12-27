@@ -10,12 +10,14 @@ import {
   DropStash,
   FetchAllRepos,
   FetchRepo,
+  GetEnvironmentStatus,
   GetInitialState,
   InitGit,
   ListRunningScripts,
   OpenFolder,
   OpenInTool,
   OpenURL,
+  PublishProjectWithOptions,
   PublishToGitHub,
   PullSafe,
   PushRepo,
@@ -23,7 +25,10 @@ import {
   RefreshIDEs,
   RefreshProject,
   RemoveArchivedProject,
+  BulkSetProjectCategory,
+  SaveLocalReadme,
   SaveProjectMeta,
+  SaveProjectOrganization,
   ScanAll,
   StartProjectScript,
   StopProjectScript,
@@ -92,8 +97,19 @@ export function useDashboardData() {
 
   const [deleteJobs, setDeleteJobs] = useState<Record<string, DeleteJobState>>({});
   const [runningProcs, setRunningProcs] = useState<Record<string, types.RunningProcessInfo>>({});
+  const [envStatus, setEnvStatus] = useState<types.EnvironmentStatus | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const scanRunningRef = useRef(false);
+
+  const refreshEnvStatus = useCallback(async () => {
+    try {
+      const st = await GetEnvironmentStatus();
+      setEnvStatus(st);
+      return st;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const pushToast = useCallback((text: string, tone: ToastItem["tone"] = "info") => {
     const id = Math.random().toString(36).slice(2, 9);
@@ -165,6 +181,12 @@ export function useDashboardData() {
         const m: Record<string, types.RunningProcessInfo> = {};
         for (const item of list) m[normalizePath(item.projectPath)] = item;
         setRunningProcs(m);
+      })
+      .catch(() => {});
+
+    GetEnvironmentStatus()
+      .then((st) => {
+        if (mounted && st) setEnvStatus(st);
       })
       .catch(() => {});
 
@@ -628,6 +650,138 @@ export function useDashboardData() {
     [applyProjectGit, pushToast]
   );
 
+  const publishWithOptions = useCallback(
+    async (opts: types.PublishRepoOptions) => {
+      const git = await PublishProjectWithOptions(opts);
+      const norm = normalizePath(opts.projectPath);
+      setSnapshot((prev) =>
+        prev
+          ? ({
+              ...prev,
+              projects: prev.projects.map((p) =>
+                normalizePath(p.path) === norm
+                  ? {
+                      ...p,
+                      git,
+                      category: opts.category || p.category,
+                      semester: opts.category === "studies" ? opts.semester : 0,
+                      subject: opts.category === "studies" ? opts.subject : "",
+                      hasReadme: Boolean(opts.readmeContent?.trim()) || p.hasReadme,
+                    }
+                  : p
+              ),
+            } as types.DashboardSnapshot)
+          : prev
+      );
+      GetInitialState()
+        .then((st) => {
+          if (st?.config) setConfig(st.config);
+        })
+        .catch(() => {});
+      pushToast(`Published ${opts.repoName} to GitHub`, "success");
+      return git;
+    },
+    [pushToast]
+  );
+
+  const saveOrganization = useCallback(
+    async (projectPath: string, remoteKey: string, meta: types.ProjectMetadata) => {
+      const nextCfg = await SaveProjectOrganization(projectPath, remoteKey, meta);
+      setConfig(nextCfg);
+      const normPath = projectPath ? normalizePath(projectPath) : "";
+      const normRemote = (remoteKey || "").toLowerCase().replace(/^https?:\/\//, "").replace(/\.git$/, "");
+      setSnapshot((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          projects: prev.projects.map((p) => {
+            const matchPath = normPath && normalizePath(p.path) === normPath;
+            const pRemote = (p.git?.normalizedRemote || "").toLowerCase();
+            const matchRemote =
+              normRemote &&
+              pRemote &&
+              (pRemote === normRemote || pRemote.endsWith("/" + normRemote) || normRemote.endsWith("/" + pRemote));
+            if (!matchPath && !matchRemote) return p;
+            return {
+              ...p,
+              category: meta.category || "",
+              semester: meta.category === "studies" ? meta.semester || 0 : 0,
+              subject: meta.category === "studies" ? meta.subject || "" : "",
+              sidebarCleaned: Boolean(meta.sidebarCleaned),
+            };
+          }),
+        } as types.DashboardSnapshot;
+      });
+    },
+    []
+  );
+
+  const bulkSetCategory = useCallback(
+    async (projectPaths: string[], remoteKeys: string[], meta: types.ProjectMetadata) => {
+      const nextCfg = await BulkSetProjectCategory(projectPaths, remoteKeys, meta);
+      setConfig(nextCfg);
+      const pathSet = new Set(projectPaths.map((x) => normalizePath(x)));
+      const remSet = new Set(remoteKeys.map((x) => x.toLowerCase()));
+      setSnapshot((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          projects: prev.projects.map((p) => {
+            const pRemote = (p.git?.normalizedRemote || "").toLowerCase();
+            const hit = pathSet.has(normalizePath(p.path)) || (pRemote && remSet.has(pRemote));
+            if (!hit) return p;
+            return {
+              ...p,
+              category: meta.category || "",
+              semester:
+                meta.category === "studies"
+                  ? meta.semester && meta.semester > 0
+                    ? meta.semester
+                    : p.semester
+                  : 0,
+              subject:
+                meta.category === "studies"
+                  ? meta.subject || p.subject
+                  : "",
+            };
+          }),
+        } as types.DashboardSnapshot;
+      });
+      pushToast(`Updated category for ${projectPaths.length + remoteKeys.length} item(s)`, "success");
+    },
+    [pushToast]
+  );
+
+  const saveLocalReadme = useCallback(
+    async (projectPath: string, content: string, commitAndPush: boolean, commitMessage: string) => {
+      const git = await SaveLocalReadme(projectPath, content, commitAndPush, commitMessage);
+      const norm = normalizePath(projectPath);
+      setSnapshot((prev) =>
+        prev
+          ? ({
+              ...prev,
+              projects: prev.projects.map((p) =>
+                normalizePath(p.path) === norm ? { ...p, git, hasReadme: true } : p
+              ),
+            } as types.DashboardSnapshot)
+          : prev
+      );
+      pushToast(commitAndPush ? "README.md saved, committed & pushed" : "README.md saved locally", "success");
+      return git;
+    },
+    [pushToast]
+  );
+
+  const reloadFromCache = useCallback(async () => {
+    try {
+      const st = await GetInitialState();
+      if (st?.config) setConfig(st.config);
+      if (st?.snapshot) setSnapshot(st.snapshot);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   return {
     config,
     snapshot,
@@ -637,6 +791,8 @@ export function useDashboardData() {
     fetchProgress,
     deleteJobs,
     runningProcs,
+    envStatus,
+    refreshEnvStatus,
     toasts,
     pushToast,
     triggerScan,
@@ -651,8 +807,11 @@ export function useDashboardData() {
     toggleHidden,
     toggleContainer,
     saveMeta,
+    saveOrganization,
+    bulkSetCategory,
     saveConfig,
     syncConfig,
+    reloadFromCache,
     toggleTheme,
     cleanProjectPaths,
     deleteWholeProject,
@@ -660,6 +819,8 @@ export function useDashboardData() {
     pushOnly,
     initGitRepo,
     publishRepoToGitHub,
+    publishWithOptions,
+    saveLocalReadme,
     pullSafe,
     applyStash,
     dropStash,

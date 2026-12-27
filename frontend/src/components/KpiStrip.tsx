@@ -4,12 +4,13 @@ import { AppView, cn, daysSince, FilterPreset, formatBytes, formatNumber } from 
 
 interface KpiStripProps {
   snapshot: types.DashboardSnapshot | null;
+  activeView: AppView;
   activeFilter: FilterPreset;
   onSelectFilter: (f: FilterPreset) => void;
   onOpenView: (v: AppView) => void;
 }
 
-export function KpiStrip({ snapshot, activeFilter, onSelectFilter, onOpenView }: KpiStripProps) {
+export function KpiStrip({ snapshot, activeView, activeFilter, onSelectFilter, onOpenView }: KpiStripProps) {
   const projects = snapshot?.projects || [];
   const visible = projects.filter((p) => !p.isHidden);
 
@@ -37,7 +38,7 @@ export function KpiStrip({ snapshot, activeFilter, onSelectFilter, onOpenView }:
       value: formatBytes(snapshot?.totalBytes || 0),
       sub: `${visible.length} projects · ${formatNumber(snapshot?.totalFiles || 0)} files`,
       icon: <HardDrive className="h-4 w-4 text-sky-500" />,
-      active: activeFilter === "all",
+      active: activeView === "projects" && activeFilter === "all",
       onClick: () => onSelectFilter("all"),
     },
     {
@@ -46,7 +47,7 @@ export function KpiStrip({ snapshot, activeFilter, onSelectFilter, onOpenView }:
       value: formatBytes(snapshot?.reclaimableBytes || 0),
       sub: "node_modules, Unity Library, .venv...",
       icon: <Sparkles className="h-4 w-4 text-amber-500" />,
-      active: false,
+      active: activeView === "optimizer",
       onClick: () => onOpenView("optimizer"),
     },
     {
@@ -60,8 +61,8 @@ export function KpiStrip({ snapshot, activeFilter, onSelectFilter, onOpenView }:
         ) : (
           <CheckCircle2 className="h-4 w-4 text-emerald-500" />
         ),
-      active: activeFilter === "needs_push",
-      onClick: () => onSelectFilter(activeFilter === "needs_push" ? "all" : "needs_push"),
+      active: activeView === "projects" && activeFilter === "needs_push",
+      onClick: () => onSelectFilter(activeFilter === "needs_push" && activeView === "projects" ? "all" : "needs_push"),
     },
     {
       id: "remote",
@@ -69,8 +70,8 @@ export function KpiStrip({ snapshot, activeFilter, onSelectFilter, onOpenView }:
       value: `${remoteUpdatesCount} updated`,
       sub: "Repos with newer commits on origin",
       icon: <GitPullRequest className="h-4 w-4 text-violet-500" />,
-      active: activeFilter === "remote_updates",
-      onClick: () => onSelectFilter(activeFilter === "remote_updates" ? "all" : "remote_updates"),
+      active: activeView === "projects" && activeFilter === "remote_updates",
+      onClick: () => onSelectFilter(activeFilter === "remote_updates" && activeView === "projects" ? "all" : "remote_updates"),
     },
     {
       id: "stale",
@@ -78,8 +79,8 @@ export function KpiStrip({ snapshot, activeFilter, onSelectFilter, onOpenView }:
       value: `${staleHeavyCount} projects`,
       sub: ">90 days untouched & ≥500 MB",
       icon: <Clock className="h-4 w-4 text-rose-500" />,
-      active: activeFilter === "stale",
-      onClick: () => onSelectFilter(activeFilter === "stale" ? "all" : "stale"),
+      active: activeView === "projects" && activeFilter === "stale",
+      onClick: () => onSelectFilter(activeFilter === "stale" && activeView === "projects" ? "all" : "stale"),
     },
   ];
 

@@ -1,3 +1,5 @@
+//go:build windows
+
 package scanner
 
 import (
@@ -11,6 +13,7 @@ import (
 	"time"
 	"unsafe"
 
+	"dev-dashboard/internal/sysproc"
 	"dev-dashboard/internal/types"
 	"golang.org/x/sys/windows"
 )
@@ -186,6 +189,6 @@ func isFileGitTracked(ctx context.Context, repoPath, fullFilePath string) bool {
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, "git", "-C", repoPath, "ls-files", "--error-unmatch", filepath.ToSlash(rel))
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	return cmd.Run() == nil
 }

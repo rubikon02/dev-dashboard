@@ -1,3 +1,5 @@
+//go:build local_integration
+
 package main
 
 import (

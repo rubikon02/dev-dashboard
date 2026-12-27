@@ -16,28 +16,43 @@ var aiProjectColors = []string{
 	"#14b8a6", "#6366f1", "#f97316", "#06b6d4", "#84cc16",
 }
 
-// ReportOptions controls time window, source filter, and user quota budgets.
-type ReportOptions struct {
-	Days            int     // 0 = all time, 7, 30, 90
-	SourceFilter    string  // "all" | "antigravity" | "gemini-cli"
-	PlanPreset      string  // "pro" | "ultra" | "custom"
-	Budget5hUSD     float64 // API-equivalent USD budget for 5h rolling window
-	BudgetWeeklyUSD float64 // API-equivalent USD budget for weekly cap
-	SourcesSummary  string
-	Now             time.Time
+var effortOrder = map[string]int{
+	"xhigh":   0,
+	"high":    1,
+	"medium":  2,
+	"low":     3,
+	"default": 4,
 }
 
-// BuildReport produces complete token analytics, 5h/weekly quota windows, drivers, and optimization recommendations.
+// ReportOptions controls time window, source filter, quota cycles, and subscription ROI calculation.
+type ReportOptions struct {
+	Days               int       // 0 = all time, 7, 30, 90
+	SourceFilter       string    // "all" | "antigravity" | "local-ai"
+	PlanPreset         string    // "pro" | "ultra" | "custom"
+	Budget5hUSD        float64   // API-equivalent USD budget for 5h cycle
+	BudgetWeeklyUSD    float64   // API-equivalent USD budget for weekly cycle
+	Quota5hResetAt     time.Time // optional synced next 5h reset timestamp
+	QuotaWeeklyResetAt time.Time // optional synced next weekly reset timestamp
+	SubLabel           string
+	SubPrice           float64
+	SubCurrency        string
+	ExchangeRateToUSD  float64
+	SourcesSummary     string
+	Now                time.Time
+}
+
+// BuildReport produces complete token analytics, active 5h/weekly cycles, grouped model families,
+// Orchestrator stats, Local AI savings, and subscription ROI.
 func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport {
 	now := opts.Now
 	if now.IsZero() {
 		now = time.Now()
 	}
 	if opts.Budget5hUSD <= 0 {
-		opts.Budget5hUSD = 15.0
+		opts.Budget5hUSD = 25.0
 	}
 	if opts.BudgetWeeklyUSD <= 0 {
-		opts.BudgetWeeklyUSD = 60.0
+		opts.BudgetWeeklyUSD = 160.0
 	}
 	if opts.SourceFilter == "" {
 		opts.SourceFilter = "all"
@@ -45,50 +60,70 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 	if opts.PlanPreset == "" {
 		opts.PlanPreset = "pro"
 	}
+	if opts.SubLabel == "" {
+		opts.SubLabel = "Google AI Pro (Student)"
+	}
+	if opts.SubPrice <= 0 {
+		opts.SubPrice = 23.99
+	}
+	if opts.SubCurrency == "" {
+		opts.SubCurrency = "PLN"
+	}
+	if opts.ExchangeRateToUSD <= 0 {
+		opts.ExchangeRateToUSD = 4.0
+	}
 
-	// Filter by source first (live 5h & current week always reflect source filter, regardless of Days range!)
+	// Separate cloud events strictly for Antigravity quota calculations (Local AI NEVER consumes cloud quota)
+	cloudEvents := make([]TurnEvent, 0, len(allEvents))
 	sourceFiltered := make([]TurnEvent, 0, len(allEvents))
 	for _, ev := range allEvents {
+		if ev.Source == "antigravity" {
+			cloudEvents = append(cloudEvents, ev)
+		}
 		if opts.SourceFilter != "all" && ev.Source != opts.SourceFilter {
 			continue
 		}
 		sourceFiltered = append(sourceFiltered, ev)
 	}
 
-	// Current live rolling 5-hour window & rolling 7-day week
-	current5h := buildRolling5hWindow(sourceFiltered, now, opts.Budget5hUSD)
-	currentWeek := buildRollingWeekWindow(sourceFiltered, now, opts.BudgetWeeklyUSD)
+	current5h := buildActive5hCycle(cloudEvents, now, opts.Budget5hUSD, opts.Quota5hResetAt)
+	currentWeek := buildActiveWeeklyCycle(cloudEvents, now, opts.BudgetWeeklyUSD, opts.QuotaWeeklyResetAt)
 
-	// Filter events to requested time range
 	var cutoff time.Time
 	if opts.Days > 0 {
 		cutoff = now.AddDate(0, 0, -opts.Days)
 	}
 	rangeEvents := make([]TurnEvent, 0, len(sourceFiltered))
+	rangeCloudEvents := make([]TurnEvent, 0, len(cloudEvents))
 	for _, ev := range sourceFiltered {
 		if !cutoff.IsZero() && ev.Timestamp.Before(cutoff) {
 			continue
 		}
 		rangeEvents = append(rangeEvents, ev)
 	}
+	for _, ev := range cloudEvents {
+		if !cutoff.IsZero() && ev.Timestamp.Before(cutoff) {
+			continue
+		}
+		rangeCloudEvents = append(rangeCloudEvents, ev)
+	}
 
-	// Aggregate totals, projects, models, daily, conversations
 	var totalIn, totalCache, totalOut int64
 	var totalCost float64
 	convSeen := map[string]bool{}
 
 	type projAcc struct {
-		name        string
-		path        string
-		mapped      bool
-		convs       map[string]bool
-		turns       int
-		inTok       int64
-		cacheTok    int64
-		outTok      int64
-		cost        float64
-		modelCost   map[string]float64
-		lastActive  time.Time
+		name       string
+		path       string
+		mapped     bool
+		convs      map[string]bool
+		turns      int
+		inTok      int64
+		cacheTok   int64
+		outTok     int64
+		cost       float64
+		modelCost  map[string]float64
+		lastActive time.Time
 	}
 	projMap := map[string]*projAcc{}
 
@@ -105,19 +140,20 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 	modelMap := map[string]*modelAcc{}
 
 	type convAcc struct {
-		id          string
-		title       string
-		projName    string
-		projPath    string
-		source      string
-		isSubagent  bool
-		turns       int
-		inTok       int64
-		cacheTok    int64
-		outTok      int64
-		cost        float64
-		modelCost   map[string]float64
-		lastActive  time.Time
+		id             string
+		title          string
+		projName       string
+		projPath       string
+		source         string
+		isSubagent     bool
+		isOrchestrator bool
+		turns          int
+		inTok          int64
+		cacheTok       int64
+		outTok         int64
+		cost           float64
+		modelCost      map[string]float64
+		lastActive     time.Time
 	}
 	convMap := map[string]*convAcc{}
 
@@ -131,7 +167,6 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 		totalCost += cost
 		convSeen[ev.ConversationID] = true
 
-		// Project
 		pKey := strings.ToLower(ev.ProjectPath)
 		if pKey == "" {
 			pKey = "name:" + strings.ToLower(ev.ProjectName)
@@ -158,10 +193,9 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 			pa.lastActive = ev.Timestamp
 		}
 
-		// Model
 		mID := ev.ModelID
 		if mID == "" {
-			mID = "unknown"
+			mID = "antigravity-legacy"
 		}
 		mKey := ev.Source + "|" + mID
 		ma := modelMap[mKey]
@@ -176,17 +210,17 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 		ma.thTok += ev.ThoughtTokens
 		ma.cost += cost
 
-		// Conversation
 		ca := convMap[ev.ConversationID]
 		if ca == nil {
 			ca = &convAcc{
-				id:         ev.ConversationID,
-				title:      ev.Title,
-				projName:   ev.ProjectName,
-				projPath:   ev.ProjectPath,
-				source:     ev.Source,
-				isSubagent: ev.IsSubagent,
-				modelCost:  map[string]float64{},
+				id:             ev.ConversationID,
+				title:          ev.Title,
+				projName:       ev.ProjectName,
+				projPath:       ev.ProjectPath,
+				source:         ev.Source,
+				isSubagent:     ev.IsSubagent,
+				isOrchestrator: ev.IsOrchestrator,
+				modelCost:      map[string]float64{},
 			}
 			convMap[ev.ConversationID] = ca
 		}
@@ -200,7 +234,6 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 			ca.lastActive = ev.Timestamp
 		}
 
-		// Daily
 		dKey := ev.Timestamp.In(now.Location()).Format("2006-01-02")
 		du := dailyMap[dKey]
 		if du == nil {
@@ -214,7 +247,6 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 		du.EstCostUSD += cost
 	}
 
-	// Build Projects slice
 	projects := make([]types.AIProjectUsage, 0, len(projMap))
 	for _, pa := range projMap {
 		topModel := topKeyByCost(pa.modelCost)
@@ -241,7 +273,6 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 		projects[i].Color = aiProjectColors[i%len(aiProjectColors)]
 	}
 
-	// Build Models slice
 	models := make([]types.AIModelBreakdown, 0, len(modelMap))
 	for _, ma := range modelMap {
 		r := ParseModel(ma.id)
@@ -272,7 +303,11 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 		return models[i].EstCostUSD > models[j].EstCostUSD
 	})
 
-	// Build Daily slice sorted ascending
+	modelFamilies := buildModelFamilies(rangeEvents, totalCost)
+	orchStats := buildOrchestratorStats(rangeCloudEvents)
+	localSummary := buildLocalSummary(rangeEvents, opts.ExchangeRateToUSD)
+	roi := buildSubscriptionROI(allEvents, now, opts)
+
 	daily := make([]types.AIDailyUsage, 0, len(dailyMap))
 	for _, d := range dailyMap {
 		d.EstCostUSD = round2(d.EstCostUSD)
@@ -282,7 +317,6 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 		return daily[i].Date < daily[j].Date
 	})
 
-	// Build Top Conversations slice
 	convs := make([]types.AIConversationSummary, 0, len(convMap))
 	for _, ca := range convMap {
 		topM := topKeyByCost(ca.modelCost)
@@ -301,6 +335,7 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 			TopModel:        ParseModel(topM).Label,
 			LastActive:      ca.lastActive.Format(time.RFC3339),
 			IsSubagent:      ca.isSubagent,
+			IsOrchestrator:  ca.isOrchestrator,
 		})
 	}
 	sort.Slice(convs, func(i, j int) bool {
@@ -310,9 +345,8 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 		convs = convs[:35]
 	}
 
-	// Build distinct 5h sessions & ISO weekly windows across rangeEvents
-	windows5h, heavy5h, capped5h, peak5h := buildHistorical5hWindows(rangeEvents, now.Location(), opts.Budget5hUSD)
-	weeks, heavyW, cappedW, peakW, avgW := buildWeeklyWindows(rangeEvents, now.Location(), opts.BudgetWeeklyUSD)
+	windows5h, heavy5h, capped5h, peak5h := buildHistorical5hWindows(rangeCloudEvents, now.Location(), opts.Budget5hUSD)
+	weeks, heavyW, cappedW, peakW, avgW := buildWeeklyWindows(rangeCloudEvents, now.Location(), opts.BudgetWeeklyUSD)
 	avgWeeklyPct := pctOf(avgW, opts.BudgetWeeklyUSD)
 
 	recs := generateRecommendations(models, convs, windows5h, opts.Budget5hUSD, opts.BudgetWeeklyUSD, avgW, peak5h, heavy5h)
@@ -344,6 +378,10 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 		AvgWeeklyPercent:   round1(avgWeeklyPct),
 		Projects:           projects,
 		Models:             models,
+		ModelFamilies:      modelFamilies,
+		Orchestrator:       orchStats,
+		LocalAI:            localSummary,
+		ROI:                roi,
 		Daily:              daily,
 		Windows5h:          windows5h,
 		Weeks:              weeks,
@@ -352,6 +390,20 @@ func BuildReport(allEvents []TurnEvent, opts ReportOptions) types.AIUsageReport 
 		ModelOptions:       CatalogModelOptions(),
 		SourcesSummary:     opts.SourcesSummary,
 	}
+}
+
+// ComputeWindowSpend calculates exact Antigravity spend inside a specific [start, end] time interval.
+func ComputeWindowSpend(events []TurnEvent, start, end time.Time) (spendUSD float64, turns int) {
+	for _, ev := range events {
+		if ev.Source != "antigravity" {
+			continue
+		}
+		if !ev.Timestamp.Before(start) && !ev.Timestamp.After(end) {
+			spendUSD += EstimateCostUSD(ev.ModelID, ev.InputTokens, ev.CacheReadTokens, ev.OutputTokens)
+			turns++
+		}
+	}
+	return spendUSD, turns
 }
 
 // BuildProjectSummary computes a compact AI usage summary for a single local project path.
@@ -390,46 +442,450 @@ func BuildProjectSummary(allEvents []TurnEvent, projectPath string) types.Projec
 	return out
 }
 
-func buildRolling5hWindow(events []TurnEvent, now time.Time, budget5h float64) types.AIQuotaWindow {
-	cutoff := now.Add(-5 * time.Hour)
-	var slice []TurnEvent
-	for _, ev := range events {
-		if !ev.Timestamp.Before(cutoff) && !ev.Timestamp.After(now.Add(5*time.Minute)) {
-			slice = append(slice, ev)
-		}
-	}
-	w := summarizeWindow("current-5h", cutoff, now, "Last 5 Hours (Live)", slice, budget5h)
-
-	// Calculate when the earliest 30-min burst exits the rolling 5-hour window
-	if len(slice) > 0 {
-		oldest := slice[0].Timestamp
-		burstEnd := oldest.Add(30 * time.Minute)
-		var dropUSD float64
-		for _, ev := range slice {
-			if ev.Timestamp.After(burstEnd) {
-				break
+func buildActive5hCycle(cloudEvents []TurnEvent, now time.Time, budget5h float64, syncedResetAt time.Time) types.AIQuotaWindow {
+	// 1. If user synced an exact reset time from Antigravity UI and it is still in the future
+	if !syncedResetAt.IsZero() && now.Before(syncedResetAt) {
+		start := syncedResetAt.Add(-5 * time.Hour)
+		var slice []TurnEvent
+		for _, ev := range cloudEvents {
+			if !ev.Timestamp.Before(start) && !ev.Timestamp.After(now.Add(5*time.Minute)) {
+				slice = append(slice, ev)
 			}
-			dropUSD += EstimateCostUSD(ev.ModelID, ev.InputTokens, ev.CacheReadTokens, ev.OutputTokens)
 		}
-		mins := int(math.Ceil(oldest.Add(5 * time.Hour).Sub(now).Minutes()))
+		w := summarizeWindow("current-5h", start, syncedResetAt, "Active 5-Hour Cycle", slice, budget5h)
+		w.CycleSynced = true
+		w.ResetAtISO = syncedResetAt.Format(time.RFC3339)
+		mins := int(math.Ceil(syncedResetAt.Sub(now).Minutes()))
 		if mins < 1 {
 			mins = 1
 		}
-		w.NextDropInMinutes = mins
-		w.NextDropUSD = round2(dropUSD)
+		w.ResetInMinutes = mins
+		return w
 	}
-	return w
+
+	// 2. Otherwise forward-chain 5h cycles from events (each starts at the first turn after prevStart+5h)
+	var cycleStart time.Time
+	var cycleSlice []TurnEvent
+	for _, ev := range cloudEvents {
+		if ev.Timestamp.After(now.Add(5 * time.Minute)) {
+			continue
+		}
+		if cycleStart.IsZero() || ev.Timestamp.Sub(cycleStart) >= 5*time.Hour {
+			cycleStart = ev.Timestamp
+			cycleSlice = []TurnEvent{ev}
+		} else {
+			cycleSlice = append(cycleSlice, ev)
+		}
+	}
+
+	if !cycleStart.IsZero() && now.Before(cycleStart.Add(5*time.Hour)) {
+		resetAt := cycleStart.Add(5 * time.Hour)
+		w := summarizeWindow("current-5h", cycleStart, resetAt, "Active 5-Hour Cycle", cycleSlice, budget5h)
+		w.ResetAtISO = resetAt.Format(time.RFC3339)
+		mins := int(math.Ceil(resetAt.Sub(now).Minutes()))
+		if mins < 1 {
+			mins = 1
+		}
+		w.ResetInMinutes = mins
+		return w
+	}
+
+	// No active cycle — completely fresh
+	return summarizeWindow("current-5h", now.Add(-5*time.Hour), now, "Active 5-Hour Cycle", nil, budget5h)
 }
 
-func buildRollingWeekWindow(events []TurnEvent, now time.Time, budgetWeekly float64) types.AIQuotaWindow {
+func buildActiveWeeklyCycle(cloudEvents []TurnEvent, now time.Time, budgetWeekly float64, syncedResetAt time.Time) types.AIQuotaWindow {
+	if !syncedResetAt.IsZero() {
+		resetAt := syncedResetAt
+		for !now.Before(resetAt) {
+			resetAt = resetAt.AddDate(0, 0, 7)
+		}
+		start := resetAt.AddDate(0, 0, -7)
+		var slice []TurnEvent
+		for _, ev := range cloudEvents {
+			if !ev.Timestamp.Before(start) && !ev.Timestamp.After(now.Add(5*time.Minute)) {
+				slice = append(slice, ev)
+			}
+		}
+		w := summarizeWindow("current-week", start, resetAt, "Active Weekly Cycle", slice, budgetWeekly)
+		w.CycleSynced = true
+		w.ResetAtISO = resetAt.Format(time.RFC3339)
+		mins := int(math.Ceil(resetAt.Sub(now).Minutes()))
+		if mins < 1 {
+			mins = 1
+		}
+		w.ResetInMinutes = mins
+		return w
+	}
+
 	cutoff := now.AddDate(0, 0, -7)
 	var slice []TurnEvent
-	for _, ev := range events {
+	for _, ev := range cloudEvents {
 		if !ev.Timestamp.Before(cutoff) && !ev.Timestamp.After(now.Add(5*time.Minute)) {
 			slice = append(slice, ev)
 		}
 	}
 	return summarizeWindow("current-week", cutoff, now, "Last 7 Days (Rolling Week)", slice, budgetWeekly)
+}
+
+func buildModelFamilies(events []TurnEvent, totalCost float64) []types.AIModelFamilyGroup {
+	type effAcc struct {
+		modelID  string
+		effort   string
+		label    string
+		turns    int
+		inTok    int64
+		cacheTok int64
+		outTok   int64
+		cost     float64
+		inRate   float64
+		caRate   float64
+		outRate  float64
+	}
+	type famAcc struct {
+		family   string
+		source   string
+		isLocal  bool
+		turns    int
+		inTok    int64
+		cacheTok int64
+		outTok   int64
+		cost     float64
+		efforts  map[string]*effAcc
+	}
+
+	famMap := map[string]*famAcc{}
+	for _, ev := range events {
+		r := ParseModel(ev.ModelID)
+		fKey := ev.Source + "|" + r.Family
+		fa := famMap[fKey]
+		if fa == nil {
+			fa = &famAcc{
+				family:  r.Family,
+				source:  ev.Source,
+				isLocal: ev.Source == "local-ai" || r.IsLocal,
+				efforts: map[string]*effAcc{},
+			}
+			famMap[fKey] = fa
+		}
+		c := EstimateCostUSD(ev.ModelID, ev.InputTokens, ev.CacheReadTokens, ev.OutputTokens)
+		fa.turns++
+		fa.inTok += ev.InputTokens
+		fa.cacheTok += ev.CacheReadTokens
+		fa.outTok += ev.OutputTokens
+		fa.cost += c
+
+		ea := fa.efforts[r.Effort]
+		if ea == nil {
+			ea = &effAcc{
+				modelID: ev.ModelID,
+				effort:  r.Effort,
+				label:   r.EffortLabel,
+				inRate:  r.InputRatePerM,
+				caRate:  r.CacheRatePerM,
+				outRate: r.OutputRatePerM,
+			}
+			fa.efforts[r.Effort] = ea
+		}
+		ea.turns++
+		ea.inTok += ev.InputTokens
+		ea.cacheTok += ev.CacheReadTokens
+		ea.outTok += ev.OutputTokens
+		ea.cost += c
+	}
+
+	out := make([]types.AIModelFamilyGroup, 0, len(famMap))
+	for _, fa := range famMap {
+		effs := make([]types.AIEffortBreakdown, 0, len(fa.efforts))
+		for _, ea := range fa.efforts {
+			avgO := 0.0
+			if ea.turns > 0 {
+				avgO = math.Round(float64(ea.outTok) / float64(ea.turns))
+			}
+			effs = append(effs, types.AIEffortBreakdown{
+				ModelID:              ea.modelID,
+				Effort:               ea.effort,
+				EffortLabel:          ea.label,
+				Turns:                ea.turns,
+				InputTokens:          ea.inTok,
+				CacheReadTokens:      ea.cacheTok,
+				OutputTokens:         ea.outTok,
+				EstCostUSD:           round2(ea.cost),
+				ShareOfFamilyPercent: round1(pctOf(ea.cost, fa.cost)),
+				ShareOfTotalPercent:  round1(pctOf(ea.cost, totalCost)),
+				AvgOutputPerTurn:     avgO,
+				InputRatePerM:        ea.inRate,
+				CacheRatePerM:        ea.caRate,
+				OutputRatePerM:       ea.outRate,
+			})
+		}
+		sort.Slice(effs, func(i, j int) bool {
+			oi, ok1 := effortOrder[effs[i].Effort]
+			oj, ok2 := effortOrder[effs[j].Effort]
+			if !ok1 {
+				oi = 99
+			}
+			if !ok2 {
+				oj = 99
+			}
+			return oi < oj
+		})
+		avgFamOut := 0.0
+		if fa.turns > 0 {
+			avgFamOut = math.Round(float64(fa.outTok) / float64(fa.turns))
+		}
+		out = append(out, types.AIModelFamilyGroup{
+			Family:           fa.family,
+			Source:           fa.source,
+			IsLocal:          fa.isLocal,
+			Turns:            fa.turns,
+			InputTokens:      fa.inTok,
+			CacheReadTokens:  fa.cacheTok,
+			OutputTokens:     fa.outTok,
+			EstCostUSD:       round2(fa.cost),
+			SharePercent:     round1(pctOf(fa.cost, totalCost)),
+			AvgOutputPerTurn: avgFamOut,
+			Efforts:          effs,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].EstCostUSD > out[j].EstCostUSD
+	})
+	for i := range out {
+		out[i].Color = aiProjectColors[i%len(aiProjectColors)]
+	}
+	return out
+}
+
+func buildOrchestratorStats(cloudEvents []TurnEvent) types.AIOrchestratorStats {
+	stats := types.AIOrchestratorStats{
+		PlannerModels:     []string{},
+		ExecutorModels:    []string{},
+		PlannerBreakdown:  []types.AIOrchestratorRoleItem{},
+		ExecutorBreakdown: []types.AIOrchestratorRoleItem{},
+	}
+	type roleAcc struct {
+		family   string
+		effort   string
+		effLabel string
+		label    string
+		turns    int
+		inTok    int64
+		cacheTok int64
+		outTok   int64
+		cost     float64
+	}
+	plannerMap := map[string]*roleAcc{}
+	executorMap := map[string]*roleAcc{}
+
+	var totalCloudCost float64
+	convs := map[string]bool{}
+	plannerSeen := map[string]bool{}
+	executorSeen := map[string]bool{}
+	convPlannerModel := map[string]string{}
+	convPlannerCost := map[string]map[string]float64{}
+
+	for _, ev := range cloudEvents {
+		c := EstimateCostUSD(ev.ModelID, ev.InputTokens, ev.CacheReadTokens, ev.OutputTokens)
+		totalCloudCost += c
+		if !ev.IsOrchestrator {
+			continue
+		}
+		if ev.OrchestratorRole == "planner" {
+			if convPlannerCost[ev.ConversationID] == nil {
+				convPlannerCost[ev.ConversationID] = map[string]float64{}
+			}
+			convPlannerCost[ev.ConversationID][ev.ModelID] += c
+		}
+	}
+	for cid, mc := range convPlannerCost {
+		convPlannerModel[cid] = topKeyByCost(mc)
+	}
+
+	var saved float64
+	for _, ev := range cloudEvents {
+		if !ev.IsOrchestrator {
+			continue
+		}
+		c := EstimateCostUSD(ev.ModelID, ev.InputTokens, ev.CacheReadTokens, ev.OutputTokens)
+		convs[ev.ConversationID] = true
+		stats.TotalTurns++
+		stats.TotalCostUSD += c
+		r := ParseModel(ev.ModelID)
+		k := r.Family + "|" + r.Effort
+
+		if ev.OrchestratorRole == "planner" {
+			stats.PlannerTurns++
+			stats.PlannerCostUSD += c
+			plannerSeen[r.Label] = true
+			ra := plannerMap[k]
+			if ra == nil {
+				ra = &roleAcc{family: r.Family, effort: r.Effort, effLabel: r.EffortLabel, label: r.Label}
+				plannerMap[k] = ra
+			}
+			ra.turns++
+			ra.inTok += ev.InputTokens
+			ra.cacheTok += ev.CacheReadTokens
+			ra.outTok += ev.OutputTokens
+			ra.cost += c
+		} else if ev.OrchestratorRole == "executor" {
+			stats.ExecutorTurns++
+			stats.ExecutorCostUSD += c
+			executorSeen[r.Label] = true
+			ra := executorMap[k]
+			if ra == nil {
+				ra = &roleAcc{family: r.Family, effort: r.Effort, effLabel: r.EffortLabel, label: r.Label}
+				executorMap[k] = ra
+			}
+			ra.turns++
+			ra.inTok += ev.InputTokens
+			ra.cacheTok += ev.CacheReadTokens
+			ra.outTok += ev.OutputTokens
+			ra.cost += c
+
+			plannerID := convPlannerModel[ev.ConversationID]
+			if plannerID == "" {
+				plannerID = "gemini-4-neon-high"
+			}
+			hypothetical := EstimateCostUSD(plannerID, ev.InputTokens, ev.CacheReadTokens, ev.OutputTokens)
+			if hypothetical > c {
+				saved += hypothetical - c
+			}
+		}
+	}
+
+	finalizeRole := func(m map[string]*roleAcc, roleTotal float64) []types.AIOrchestratorRoleItem {
+		out := make([]types.AIOrchestratorRoleItem, 0, len(m))
+		for _, ra := range m {
+			out = append(out, types.AIOrchestratorRoleItem{
+				Family:          ra.family,
+				Effort:          ra.effort,
+				EffortLabel:     ra.effLabel,
+				Label:           ra.label,
+				Turns:           ra.turns,
+				InputTokens:     ra.inTok,
+				CacheReadTokens: ra.cacheTok,
+				OutputTokens:    ra.outTok,
+				EstCostUSD:      round2(ra.cost),
+				ShareOfRolePct:  round1(pctOf(ra.cost, roleTotal)),
+			})
+		}
+		sort.Slice(out, func(i, j int) bool {
+			oi, ok1 := effortOrder[out[i].Effort]
+			oj, ok2 := effortOrder[out[j].Effort]
+			if !ok1 {
+				oi = 99
+			}
+			if !ok2 {
+				oj = 99
+			}
+			if oi != oj {
+				return oi < oj
+			}
+			if out[i].Family != out[j].Family {
+				return out[i].Family < out[j].Family
+			}
+			return out[i].EstCostUSD > out[j].EstCostUSD
+		})
+		return out
+	}
+
+	for m := range plannerSeen {
+		stats.PlannerModels = append(stats.PlannerModels, m)
+	}
+	for m := range executorSeen {
+		stats.ExecutorModels = append(stats.ExecutorModels, m)
+	}
+	sort.Strings(stats.PlannerModels)
+	sort.Strings(stats.ExecutorModels)
+
+	stats.Conversations = len(convs)
+	stats.PlannerBreakdown = finalizeRole(plannerMap, stats.PlannerCostUSD)
+	stats.ExecutorBreakdown = finalizeRole(executorMap, stats.ExecutorCostUSD)
+	stats.PlannerCostUSD = round2(stats.PlannerCostUSD)
+	stats.ExecutorCostUSD = round2(stats.ExecutorCostUSD)
+	stats.TotalCostUSD = round2(stats.TotalCostUSD)
+	stats.EstimatedSavedUSD = round2(saved)
+	stats.ShareOfCloudPercent = round1(pctOf(stats.TotalCostUSD, totalCloudCost))
+	return stats
+}
+
+func buildLocalSummary(events []TurnEvent, fxRate float64) types.AILocalSummary {
+	out := types.AILocalSummary{
+		Sources: []string{},
+	}
+	convs := map[string]bool{}
+	sources := map[string]bool{}
+	modelCost := map[string]float64{}
+
+	for _, ev := range events {
+		if ev.Source != "local-ai" {
+			continue
+		}
+		convs[ev.ConversationID] = true
+		if ev.LocalProvider != "" {
+			sources[ev.LocalProvider] = true
+		} else {
+			sources["local-ai"] = true
+		}
+		c := EstimateCostUSD(ev.ModelID, ev.InputTokens, ev.CacheReadTokens, ev.OutputTokens)
+		out.Turns++
+		out.InputTokens += ev.InputTokens
+		out.CacheReadTokens += ev.CacheReadTokens
+		out.OutputTokens += ev.OutputTokens
+		out.ReasoningTokens += ev.ThoughtTokens
+		out.CloudEquivalentUSD += c
+		modelCost[ev.ModelID] += c
+	}
+
+	out.Conversations = len(convs)
+	out.CloudEquivalentUSD = round2(out.CloudEquivalentUSD)
+	out.CloudEquivalentLocal = round2(out.CloudEquivalentUSD * fxRate)
+	if top := topKeyByCost(modelCost); top != "" {
+		out.TopModel = ParseModel(top).Label
+	}
+	for s := range sources {
+		out.Sources = append(out.Sources, s)
+	}
+	sort.Strings(out.Sources)
+	return out
+}
+
+func buildSubscriptionROI(allEvents []TurnEvent, now time.Time, opts ReportOptions) types.AISubscriptionROI {
+	cutoff := now.AddDate(0, 0, -30)
+	var ag30, local30 float64
+	for _, ev := range allEvents {
+		if ev.Timestamp.Before(cutoff) {
+			continue
+		}
+		c := EstimateCostUSD(ev.ModelID, ev.InputTokens, ev.CacheReadTokens, ev.OutputTokens)
+		if ev.Source == "local-ai" {
+			local30 += c
+		} else if ev.Source == "antigravity" {
+			ag30 += c
+		}
+	}
+	priceUSD := opts.SubPrice / math.Max(0.01, opts.ExchangeRateToUSD)
+	valMult := 0.0
+	combMult := 0.0
+	if priceUSD > 0 {
+		valMult = ag30 / priceUSD
+		combMult = (ag30 + local30) / priceUSD
+	}
+	return types.AISubscriptionROI{
+		PlanLabel:           opts.SubLabel,
+		MonthlyPrice:        round2(opts.SubPrice),
+		Currency:            opts.SubCurrency,
+		ExchangeRateToUSD:   opts.ExchangeRateToUSD,
+		MonthlyPriceUSD:     round2(priceUSD),
+		Antigravity30dUSD:   round2(ag30),
+		Antigravity30dLocal: round2(ag30 * opts.ExchangeRateToUSD),
+		ValueMultiplier:     round1(valMult),
+		LocalAI30dUSD:       round2(local30),
+		LocalAI30dLocal:     round2(local30 * opts.ExchangeRateToUSD),
+		Combined30dUSD:      round2(ag30 + local30),
+		CombinedMultiplier:  round1(combMult),
+	}
 }
 
 func buildHistorical5hWindows(
@@ -475,7 +931,6 @@ func buildHistorical5hWindows(
 	}
 	flush()
 
-	// Reverse so newest first, cap list at 50 for crisp UI
 	for i, j := 0, len(windows)-1; i < j; i, j = i+1, j-1 {
 		windows[i], windows[j] = windows[j], windows[i]
 	}
@@ -503,7 +958,6 @@ func buildWeeklyWindows(
 		key := fmt.Sprintf("%d-W%02d", yr, wk)
 		grouped[key] = append(grouped[key], ev)
 		if _, ok := weekStarts[key]; !ok {
-			// Monday of that ISO week
 			wd := (int(lt.Weekday()) + 6) % 7
 			mon := time.Date(lt.Year(), lt.Month(), lt.Day()-wd, 0, 0, 0, 0, loc)
 			weekStarts[key] = mon
@@ -643,26 +1097,26 @@ func generateRecommendations(
 	avgWeeklyPct := pctOf(avgWeeklyUSD, budgetWeekly)
 	weeksFactor := 1.0
 	if avgWeeklyUSD > 0 {
-		// Approximate total weeks in range from total model cost / avgWeeklyUSD
 		var tot float64
 		for _, m := range models {
-			tot += m.EstCostUSD
+			if m.Source == "antigravity" {
+				tot += m.EstCostUSD
+			}
 		}
 		if tot > 0 {
 			weeksFactor = math.Max(1.0, tot/avgWeeklyUSD)
 		}
 	}
 
-	// 1. Quality Upgrade Opportunity when weekly quota has comfortable headroom (< 78%)
 	if avgWeeklyPct > 0 && avgWeeklyPct < 78 {
 		for _, m := range models {
-			if m.SharePercent < 12 || m.Turns < 20 {
+			if m.Source != "antigravity" || m.SharePercent < 12 || m.Turns < 20 {
 				continue
 			}
 			var targetID string
 			switch {
 			case strings.Contains(strings.ToLower(m.ModelID), "3.8-flash"):
-				targetID = "gemini-4-hydrogen-medium"
+				targetID = "gemini-4-helium-high"
 			case strings.Contains(strings.ToLower(m.ModelID), "hydrogen"):
 				targetID = "gemini-4-neon-medium"
 			case strings.Contains(strings.ToLower(m.ModelID), "neon") && (m.Effort == "low" || m.Effort == "medium"):
@@ -686,7 +1140,7 @@ func generateRecommendations(
 					Kind:                   "upgrade_quality",
 					Severity:               "opportunity",
 					Title:                  fmt.Sprintf("Room to upgrade %s → %s", m.Label, dstRate.Label),
-					Summary:                fmt.Sprintf("You average %.0f%% of your weekly quota. Switching from %s to %s costs ~%.2fx more (+$%.2f/wk), bringing average weekly usage to ~%.0f%% — still safely within budget while giving stronger reasoning and code quality.", avgWeeklyPct, m.Label, dstRate.Label, mult, deltaWeekly, projWeeklyPct),
+					Summary:                fmt.Sprintf("You average %.0f%% of your weekly quota. Switching from %s to %s costs ~%.2fx more (+$%.2f/wk), bringing average weekly usage to ~%.0f%% — still safely within budget.", avgWeeklyPct, m.Label, dstRate.Label, mult, deltaWeekly, projWeeklyPct),
 					FromModel:              m.Label,
 					ToModel:                dstRate.Label,
 					CostMultiplier:         round2(mult),
@@ -698,8 +1152,10 @@ func generateRecommendations(
 		}
 	}
 
-	// 2. 5-Hour Spike Protection for heavy Neon XHigh / High / Carbon usage
 	for _, m := range models {
+		if m.Source != "antigravity" {
+			continue
+		}
 		lower := strings.ToLower(m.ModelID)
 		isHeavyTier := strings.Contains(lower, "carbon") ||
 			(strings.Contains(lower, "neon") && (m.Effort == "xhigh" || m.Effort == "high"))
@@ -707,12 +1163,12 @@ func generateRecommendations(
 			continue
 		}
 		if heavy5h > 0 || peak5hUSD >= budget5h*0.75 {
-			targetLabel := "Gemini 4 Hydrogen (Medium)"
-			targetDesc := "Orchestrator or Gemini 4 Hydrogen (Medium)"
+			targetLabel := "Gemini 4 Helium (High)"
+			targetDesc := "Orchestrator (Neon + Helium)"
 			savingsFactor := 0.45
 			if m.Effort == "xhigh" {
 				targetLabel = "Gemini 4 Neon (High)"
-				targetDesc = "Gemini 4 Neon (High) or Orchestrator"
+				targetDesc = "Orchestrator (Neon High + Helium)"
 				savingsFactor = 0.35
 			}
 			weeklySaved := (m.EstCostUSD / weeksFactor) * savingsFactor
@@ -721,7 +1177,7 @@ func generateRecommendations(
 				Kind:           "save_5h",
 				Severity:       "warn",
 				Title:          fmt.Sprintf("Protect 5h bursts: %s averages %.0f output tok/turn", m.Label, m.AvgOutputPerTurn),
-				Summary:        fmt.Sprintf("You hit %d heavy 5-hour window(s) (peak $%.2f). %s accounts for %.0f%% of spend (%d turns). Routing routine execution steps to %s cuts 5h burst burn by ~%.0f%% (~$%.2f/wk) while preserving top-tier planning.", heavy5h, peak5hUSD, m.Label, m.SharePercent, m.Turns, targetDesc, savingsFactor*100, weeklySaved),
+				Summary:        fmt.Sprintf("You hit %d heavy 5-hour cycle(s) (peak $%.2f). %s accounts for %.0f%% of spend (%d turns). Routing execution turns via %s cuts 5h burst burn by ~%.0f%% (~$%.2f/wk).", heavy5h, peak5hUSD, m.Label, m.SharePercent, m.Turns, targetDesc, savingsFactor*100, weeklySaved),
 				FromModel:      m.Label,
 				ToModel:        targetLabel,
 				CostMultiplier: round2(1.0 - savingsFactor),
@@ -731,9 +1187,8 @@ func generateRecommendations(
 		}
 	}
 
-	// 3. Context bloat / low cache-hit recommendation
 	for _, c := range convs {
-		if c.Turns < 10 {
+		if c.Source != "antigravity" || c.Turns < 10 {
 			continue
 		}
 		avgFreshIn := float64(c.InputTokens) / float64(c.Turns)
@@ -743,13 +1198,12 @@ func generateRecommendations(
 				Kind:     "reduce_context",
 				Severity: "tip",
 				Title:    fmt.Sprintf("High fresh input in \"%s\" (%s)", truncateText(c.Title, 38), c.ProjectName),
-				Summary:  fmt.Sprintf("This thread averaged ~%.1fk fresh input tokens/turn (cache hit %.0f%%, est. $%.2f). Running /compact or splitting long threads into fresh sessions significantly slows 5-hour quota drain.", avgFreshIn/1000.0, c.CacheHitPercent, c.EstCostUSD),
+				Summary:  fmt.Sprintf("This thread averaged ~%.1fk fresh input tokens/turn (cache hit %.0f%%, est. $%.2f). Running /compact or starting fresh sessions slows 5-hour quota drain.", avgFreshIn/1000.0, c.CacheHitPercent, c.EstCostUSD),
 			})
 			break
 		}
 	}
 
-	// 4. Peak 5-hour window root-cause summary
 	if len(windows5h) > 0 {
 		var peakWin *types.AIQuotaWindow
 		for i := range windows5h {
@@ -763,8 +1217,8 @@ func generateRecommendations(
 				ID:       "peak-5h-driver",
 				Kind:     "orchestrator",
 				Severity: "tip",
-				Title:    fmt.Sprintf("Biggest 5h window (%.0f%% of cap): %s", peakWin.BudgetPercent, top.ProjectName),
-				Summary:  fmt.Sprintf("During %s, \"%s\" on %s drove %.0f%% of the entire window ($%.2f across %d turns). Click that window below to inspect the full driver breakdown.", peakWin.Label, truncateText(top.Title, 42), top.Model, top.SharePercent, top.EstCostUSD, top.Turns),
+				Title:    fmt.Sprintf("Biggest 5h cycle (%.0f%% of cap): %s", peakWin.BudgetPercent, top.ProjectName),
+				Summary:  fmt.Sprintf("During %s, \"%s\" on %s drove %.0f%% of the cycle ($%.2f across %d turns).", peakWin.Label, truncateText(top.Title, 42), top.Model, top.SharePercent, top.EstCostUSD, top.Turns),
 			})
 		}
 	}
@@ -799,28 +1253,33 @@ func topKeyByCost(m map[string]float64) string {
 	return bestKey
 }
 
-func cacheHitPct(inputTokens, cacheReadTokens int64) float64 {
-	total := inputTokens + cacheReadTokens
-	if total <= 0 {
+func cacheHitPct(freshIn, cacheRead int64) float64 {
+	tot := freshIn + cacheRead
+	if tot <= 0 {
 		return 0
 	}
-	return round1((float64(cacheReadTokens) / float64(total)) * 100.0)
+	return round1((float64(cacheRead) / float64(tot)) * 100.0)
 }
 
-func pctOf(part, total float64) float64 {
-	if total <= 0 {
+func pctOf(part, whole float64) float64 {
+	if whole <= 0 {
 		return 0
 	}
-	return (part / total) * 100.0
+	return (part / whole) * 100.0
 }
 
-func round1(v float64) float64 { return math.Round(v*10) / 10 }
-func round2(v float64) float64 { return math.Round(v*100) / 100 }
+func round1(v float64) float64 {
+	return math.Round(v*10) / 10
+}
 
-func truncateText(s string, max int) string {
+func round2(v float64) float64 {
+	return math.Round(v*100) / 100
+}
+
+func truncateText(s string, maxLen int) string {
 	r := []rune(s)
-	if len(r) <= max {
+	if len(r) <= maxLen {
 		return s
 	}
-	return string(r[:max]) + "…"
+	return string(r[:maxLen-1]) + "…"
 }

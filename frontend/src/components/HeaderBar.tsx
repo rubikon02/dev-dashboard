@@ -14,6 +14,7 @@ import {
   Sun,
   DownloadCloud,
 } from "lucide-react";
+import { APP_VERSION } from "../changelog";
 import { AppView, cn } from "../lib/utils";
 import { Button, Kbd } from "./ui/primitives";
 
@@ -28,6 +29,9 @@ interface HeaderBarProps {
   scanActive: boolean;
   onOpenShortcuts: () => void;
   onOpenSettings: () => void;
+  onOpenChangelog: () => void;
+  hasUnreadChangelog: boolean;
+  hasUpdate: boolean;
   onOpenPorts: () => void;
   runningCount: number;
   theme: string;
@@ -45,6 +49,9 @@ export function HeaderBar({
   scanActive,
   onOpenShortcuts,
   onOpenSettings,
+  onOpenChangelog,
+  hasUnreadChangelog,
+  hasUpdate,
   onOpenPorts,
   runningCount,
   theme,
@@ -60,24 +67,56 @@ export function HeaderBar({
   ];
 
   return (
-    <header className="h-13 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur px-4 flex items-center justify-between gap-3">
-      <div className="flex items-center gap-4">
-        <div className="flex items-center gap-2">
-          <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-white font-bold text-xs shadow-sm">
-            DD
-          </div>
-          <span className="font-semibold text-sm tracking-tight hidden sm:inline">Dev Dashboard</span>
+    <header className="h-13 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur px-3 lg:px-4 flex items-center justify-between gap-2 lg:gap-3 min-w-0">
+      <div className="flex items-center gap-2 lg:gap-3 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <img
+            src="/appicon.png"
+            alt="Dev Dashboard"
+            className="h-7 w-7 shrink-0"
+          />
+          <span className="font-semibold text-sm tracking-tight whitespace-nowrap hidden xl:inline">
+            Dev Dashboard
+          </span>
+          <button
+            type="button"
+            onClick={onOpenChangelog}
+            title={
+              hasUpdate
+                ? "New update available! Click to view changelog & update"
+                : "Changelog & Updates"
+            }
+            className={cn(
+              "relative inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors cursor-pointer shrink-0",
+              hasUpdate
+                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25"
+                : hasUnreadChangelog
+                ? "border-violet-500/40 bg-violet-500/15 text-violet-400 hover:bg-violet-500/25"
+                : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            )}
+          >
+            <span>v{APP_VERSION}</span>
+            {(hasUpdate || hasUnreadChangelog) && (
+              <span
+                className={cn(
+                  "h-1.5 w-1.5 rounded-full animate-pulse",
+                  hasUpdate ? "bg-emerald-500" : "bg-violet-500"
+                )}
+              />
+            )}
+          </button>
         </div>
 
-        <nav className="flex items-center gap-1 rounded-lg bg-[var(--bg-elevated)] p-0.5 border border-[var(--border-subtle)]">
+        <nav className="flex items-center gap-0.5 rounded-lg bg-[var(--bg-elevated)] p-0.5 border border-[var(--border-subtle)] shrink-0">
           {navItems.map((item) => {
             const active = activeView === item.id;
             return (
               <button
                 key={item.id}
                 onClick={() => onChangeView(item.id)}
+                title={`${item.label} (${item.kbd})`}
                 className={cn(
-                  "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+                  "flex items-center gap-1.5 rounded-md px-2 lg:px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer",
                   active
                     ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -85,7 +124,6 @@ export function HeaderBar({
               >
                 {item.icon}
                 <span>{item.label}</span>
-                <Kbd className="hidden md:inline-flex opacity-70">{item.kbd}</Kbd>
               </button>
             );
           })}
@@ -94,32 +132,34 @@ export function HeaderBar({
 
       <button
         onClick={onOpenCommandPalette}
-        className="flex-1 max-w-md h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)] px-3 flex items-center justify-between text-xs text-[var(--text-muted)] transition-colors cursor-pointer"
+        title="Search projects or run command (Ctrl+K)"
+        className="flex-1 min-w-[120px] max-w-sm h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)] px-2.5 flex items-center justify-between gap-2 text-xs text-[var(--text-muted)] transition-colors cursor-pointer"
       >
-        <span className="flex items-center gap-2 truncate">
+        <span className="flex items-center gap-2 min-w-0">
           <Search className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">Search projects or run command...</span>
+          <span className="truncate hidden xl:inline">Search projects or run command...</span>
+          <span className="truncate xl:hidden">Search...</span>
         </span>
-        <Kbd>Ctrl+K</Kbd>
+        <Kbd className="hidden lg:inline-flex shrink-0">Ctrl+K</Kbd>
       </button>
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1 shrink-0">
         {fetchActive ? (
           <Button variant="outline" size="sm" onClick={onCancelFetch} title="Cancel mass fetch">
             <DownloadCloud className="h-3.5 w-3.5 animate-pulse text-sky-500" />
-            <span>Cancel Fetch</span>
+            <span className="hidden xl:inline">Cancel Fetch</span>
           </Button>
         ) : (
           <Button variant="default" size="sm" onClick={onFetchAll} title="Fetch all remotes (Shift+F)">
             <DownloadCloud className="h-3.5 w-3.5" />
-            <span className="hidden lg:inline">Fetch All</span>
-            <Kbd className="hidden xl:inline-flex">⇧F</Kbd>
+            <span className="hidden xl:inline">Fetch All</span>
+            <Kbd className="hidden 2xl:inline-flex">⇧F</Kbd>
           </Button>
         )}
 
         <Button variant="default" size="sm" onClick={onRescan} disabled={scanActive} title="Rescan workspace (Ctrl+R)">
           <RefreshCw className={cn("h-3.5 w-3.5", scanActive && "animate-spin text-sky-500")} />
-          <span className="hidden lg:inline">Rescan</span>
+          <span className="hidden xl:inline">Rescan</span>
         </Button>
 
         <Button
