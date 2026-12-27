@@ -27,10 +27,10 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.3
-      - name: Run unit tests
-        run: go test -count=1 ./...
       - name: Build Windows executable
         run: wails build -clean
+      - name: Run unit tests
+        run: go test -count=1 ./...
       - name: Rename asset
         run: Copy-Item build/bin/dev-dashboard.exe dev-dashboard-windows-amd64.exe
       - uses: actions/upload-artifact@v4
@@ -67,7 +67,15 @@ jobs:
       - name: Archive app bundle
         run: |
           cd build/bin
-          zip -r ../../dev-dashboard-macos-${{ matrix.arch }}.zip "Dev Dashboard.app"
+          ls -la
+          APP_BUNDLE="$(find . -maxdepth 1 -name '*.app' -print -quit)"
+          if [ -z "$APP_BUNDLE" ]; then
+            echo "No .app bundle found in build/bin"
+            exit 1
+          fi
+          APP_NAME="$(basename "$APP_BUNDLE")"
+          echo "Archiving $APP_NAME"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_NAME" "../../dev-dashboard-macos-${{ matrix.arch }}.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: dev-dashboard-macos-${{ matrix.arch }}
