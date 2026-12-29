@@ -81,9 +81,49 @@ jobs:
           name: dev-dashboard-macos-${{ matrix.arch }}
           path: dev-dashboard-macos-${{ matrix.arch }}.zip
 
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "pnpm"
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.3
+      - name: Build Linux binary
+        run: wails build -clean -tags webkit2_41
+      - name: Run unit tests
+        run: go test -tags webkit2_41 -count=1 ./...
+      - name: Archive Linux binary
+        run: |
+          cd build/bin
+          ls -la
+          if [ ! -f dev-dashboard ]; then
+            echo "No dev-dashboard binary found in build/bin"
+            exit 1
+          fi
+          chmod +x dev-dashboard
+          tar -czf ../../dev-dashboard-linux-amd64.tar.gz dev-dashboard
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dev-dashboard-linux-amd64
+          path: dev-dashboard-linux-amd64.tar.gz
+
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-windows, build-macos]
+    needs: [build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -97,3 +137,4 @@ jobs:
             artifacts/dev-dashboard-windows-amd64/dev-dashboard-windows-amd64.exe
             artifacts/dev-dashboard-macos-arm64/dev-dashboard-macos-arm64.zip
             artifacts/dev-dashboard-macos-amd64/dev-dashboard-macos-amd64.zip
+            artifacts/dev-dashboard-linux-amd64/dev-dashboard-linux-amd64.tar.gz

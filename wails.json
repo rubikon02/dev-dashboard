@@ -9,7 +9,7 @@
   "info": {
     "productName": "Dev Dashboard",
     "productVersion": "0.1.0",
-    "comments": "Fast repository, disk, and workspace manager for Windows"
+    "comments": "Fast cross-platform repository, disk, and workspace manager"
   },
   "author": {
     "name": "Krzysztof Wrona"
