@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 
@@ -106,33 +107,42 @@ func TestClassifyHTTPProbeAndLiveServers(t *testing.T) {
 }
 
 func TestMatchProjectFromProcessChain(t *testing.T) {
-	projects := []types.Project{
-		{Name: "local-ai-stack", Path: `C:\dev\local-ai-stack`},
-		{Name: "ski", Path: `C:\dev\ski`},
-		{Name: "ski-admin", Path: `C:\dev\ski-admin`},
+	root := "/home/dev"
+	if runtime.GOOS == "windows" {
+		root = `C:\dev`
 	}
-	roots := []string{`C:\dev`}
+	pAI := filepath.Join(root, "local-ai-stack")
+	pSki := filepath.Join(root, "ski")
+	pSkiAdmin := filepath.Join(root, "ski-admin")
+	pUnscanned := filepath.Join(root, "unscanned-app")
+
+	projects := []types.Project{
+		{Name: "local-ai-stack", Path: pAI},
+		{Name: "ski", Path: pSki},
+		{Name: "ski-admin", Path: pSkiAdmin},
+	}
+	roots := []string{root}
 
 	procs := map[int]procMeta{
-		100: {PID: 100, PPID: 11800, Name: "llama-swap.exe", ExecutablePath: `C:\dev\local-ai-stack\bin\llama-swap\llama-swap.exe`, CommandLine: `--config C:\dev\local-ai-stack\config\llama-swap.yaml`},
-		200: {PID: 200, PPID: 201, Name: "python.exe", ExecutablePath: `C:\Python312\python.exe`, CommandLine: `-m uvicorn backend.server:app --port 8000`},
-		201: {PID: 201, PPID: 202, Name: "python.exe", ExecutablePath: `C:\dev\ski\.venv\Scripts\python.exe`, CommandLine: `-m uvicorn backend.server:app`},
-		202: {PID: 202, PPID: 11800, Name: "powershell.exe", ExecutablePath: `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, CommandLine: `-File "C:\dev\ski\start.ps1"`},
-		300: {PID: 300, PPID: 11800, Name: "node.exe", ExecutablePath: `C:\Program Files\nodejs\node.exe`, CommandLine: `node C:\dev\ski-admin\server.js`},
-		400: {PID: 400, PPID: 11800, Name: "tool.exe", ExecutablePath: `C:\dev\unscanned-app\bin\tool.exe`, CommandLine: ``},
+		100:   {PID: 100, PPID: 11800, Name: "llama-swap.exe", ExecutablePath: filepath.Join(pAI, "bin", "llama-swap", "llama-swap.exe"), CommandLine: "--config " + filepath.Join(pAI, "config", "llama-swap.yaml")},
+		200:   {PID: 200, PPID: 201, Name: "python.exe", ExecutablePath: `/usr/bin/python3`, CommandLine: `-m uvicorn backend.server:app --port 8000`},
+		201:   {PID: 201, PPID: 202, Name: "python.exe", ExecutablePath: filepath.Join(pSki, ".venv", "bin", "python"), CommandLine: `-m uvicorn backend.server:app`},
+		202:   {PID: 202, PPID: 11800, Name: "powershell.exe", ExecutablePath: `/bin/sh`, CommandLine: `-c "` + filepath.Join(pSki, "start.sh") + `"`},
+		300:   {PID: 300, PPID: 11800, Name: "node.exe", ExecutablePath: `/usr/bin/node`, CommandLine: "node " + filepath.Join(pSkiAdmin, "server.js")},
+		400:   {PID: 400, PPID: 11800, Name: "tool.exe", ExecutablePath: filepath.Join(pUnscanned, "bin", "tool.exe"), CommandLine: ""},
 		11800: {PID: 11800, PPID: 1, Name: "explorer.exe"},
 	}
 
-	if n, p := matchProjectFromProcessChain(100, procs, projects, roots); n != "local-ai-stack" || p != `C:\dev\local-ai-stack` {
-		t.Fatalf("expected local-ai-stack, got %q (%q)", n, p)
+	if n, p := matchProjectFromProcessChain(100, procs, projects, roots); n != "local-ai-stack" || p != pAI {
+		t.Fatalf("expected local-ai-stack (%q), got %q (%q)", pAI, n, p)
 	}
-	if n, p := matchProjectFromProcessChain(200, procs, projects, roots); n != "ski" || p != `C:\dev\ski` {
-		t.Fatalf("expected ski from parent chain, got %q (%q)", n, p)
+	if n, p := matchProjectFromProcessChain(200, procs, projects, roots); n != "ski" || p != pSki {
+		t.Fatalf("expected ski from parent chain (%q), got %q (%q)", pSki, n, p)
 	}
-	if n, p := matchProjectFromProcessChain(300, procs, projects, roots); n != "ski-admin" || p != `C:\dev\ski-admin` {
-		t.Fatalf("expected ski-admin (boundary/longest match), got %q (%q)", n, p)
+	if n, p := matchProjectFromProcessChain(300, procs, projects, roots); n != "ski-admin" || p != pSkiAdmin {
+		t.Fatalf("expected ski-admin (boundary/longest match) (%q), got %q (%q)", pSkiAdmin, n, p)
 	}
-	if n, p := matchProjectFromProcessChain(400, procs, projects, roots); n != "unscanned-app" || p != `C:\dev\unscanned-app` {
-		t.Fatalf("expected root fallback unscanned-app, got %q (%q)", n, p)
+	if n, p := matchProjectFromProcessChain(400, procs, projects, roots); n != "unscanned-app" || p != pUnscanned {
+		t.Fatalf("expected root fallback unscanned-app (%q), got %q (%q)", pUnscanned, n, p)
 	}
 }

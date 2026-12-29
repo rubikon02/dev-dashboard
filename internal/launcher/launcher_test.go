@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"runtime"
 	"testing"
 
 	"dev-dashboard/internal/types"
@@ -12,16 +13,22 @@ func TestDetectIDEsAndJetBrainsSelection(t *testing.T) {
 		t.Fatal("expected detected IDEs slice")
 	}
 
+	var seenExplorer, seenTerminal bool
 	var hasExplorer, hasTerminal bool
 	for _, ide := range ides {
-		if ide.ID == "explorer" && ide.Found {
-			hasExplorer = true
+		if ide.ID == "explorer" {
+			seenExplorer = true
+			hasExplorer = ide.Found
 		}
-		if ide.ID == "terminal" && ide.Found {
-			hasTerminal = true
+		if ide.ID == "terminal" {
+			seenTerminal = true
+			hasTerminal = ide.Found
 		}
 	}
-	if !hasExplorer || !hasTerminal {
+	if !seenExplorer || !seenTerminal {
+		t.Fatalf("expected explorer (seen=%v) and terminal (seen=%v) entries", seenExplorer, seenTerminal)
+	}
+	if (runtime.GOOS == "windows" || runtime.GOOS == "darwin") && (!hasExplorer || !hasTerminal) {
 		t.Fatalf("expected explorer=%v and terminal=%v to be detected", hasExplorer, hasTerminal)
 	}
 

@@ -106,7 +106,7 @@ func DetectIDEs(customPaths map[string]string) []types.DetectedIDE {
 		}
 	} else {
 		add("explorer", "File Manager", "system", "", "xdg-open")
-		add("terminal", "Terminal", "system", "", "x-terminal-emulator", "gnome-terminal", "konsole", "kitty", "alacritty", "xterm")
+		add("terminal", "Terminal", "system", "", "x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "kitty", "alacritty", "wezterm", "foot", "tilix", "xterm")
 		add("antigravity-ide", "Antigravity IDE", "editor", "", "antigravity-ide")
 		add("antigravity", "Antigravity", "editor", "", "antigravity")
 		add("vscode", "VS Code", "editor", "", "code")
